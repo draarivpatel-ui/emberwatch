@@ -1,0 +1,15 @@
+{
+  "name": "emberwatch",
+  "version": "1.0.0",
+  "description": "Offline Wildfire Rothermel Spread, Smoke Plume & Evacuation Corridor Early-Warning Workbench",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "check": "node check.js"
+  },
+  "author": "draarivpatel-ui <287273626+draarivpatel-ui@users.noreply.github.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

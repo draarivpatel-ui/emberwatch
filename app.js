@@ -1,0 +1,1559 @@
+/**
+ * EmberWatch - Main Application
+ * Wires the fire physics engine to the UI.
+ * Zero external dependencies. Offline-first.
+ */
+
+import {
+  computeFireBehavior,
+  directionalRos,
+  FUEL_MODELS,
+} from './engine/rothermel.js';
+
+import {
+  FireGrid,
+  CELL_STATE,
+  stepFire,
+  runFire,
+  createPRNG,
+} from './engine/cellular.js';
+
+import {
+  gaussianPlume,
+  plumeGrid,
+  pm25ToAQI,
+  aqiColor,
+  estimateEmissionRate,
+  PM25_AQI_BREAKPOINTS,
+  aqiSeverityLevel,
+} from './engine/plume.js';
+
+import {
+  computeEvacuationRisk,
+  rankZonesByRisk,
+  dijkstraSafeRoute,
+  findEvacuationRoutes,
+  distanceToNearestFire,
+  RISK_FEATURE_WEIGHTS,
+  ZONE_TYPES,
+} from './engine/evacuate.js';
+
+import {
+  SCENARIOS,
+  getScenario,
+  listScenarios,
+  applyScenario,
+  getGuidedDemoSteps,
+} from './engine/scenarios.js';
+
+import {
+  exportFirePerimeterGeoJSON,
+  exportPlumeGeoJSON,
+  exportZonesGeoJSON,
+  exportRoutesGeoJSON,
+  exportFireBehaviorCSV,
+  exportZoneRiskCSV,
+  exportTelemetryCSV,
+  exportSituationReport,
+  downloadFile,
+} from './engine/export.js';
+
+// ---------------------------------------------------------------------------
+// Application State
+// ---------------------------------------------------------------------------
+
+const state = {
+  // Current scenario
+  scenarioId: 'CALIFORNIA_CHAPARRAL',
+  scenario: null,
+
+  // Fire grid
+  grid: null,
+
+  // Fire behavior results
+  fireBehavior: null,
+
+  // Simulation
+  running: false,
+  simInterval: null,
+  simSpeed: 5, // ticks per second
+  tickMinutes: 1,
+  prng: null,
+  telemetryHistory: [],
+
+  // Interaction mode
+  interactionMode: 'ignite', // 'ignite' | 'firebreak' | 'retardant' | 'select'
+  isDrawing: false,
+  lastDrawCell: null,
+
+  // Plume
+  plume: null,
+  showPlume: true,
+  showZones: true,
+  showRoutes: true,
+  showGrid: false,
+
+  // Zones and routes
+  zones: [],
+  routes: [],
+  selectedZone: null,
+
+  // Guided demo
+  demoActive: false,
+  demoStep: 0,
+  demoSteps: [],
+
+  // Theme
+  theme: 'dark',
+
+  // Canvas
+  canvas: null,
+  ctx: null,
+  cellPixelSize: 10,
+  canvasOffsetX: 0,
+  canvasOffsetY: 0,
+};
+
+// ---------------------------------------------------------------------------
+// DOM References
+// ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------------------
+// Initialization
+// ---------------------------------------------------------------------------
+
+function init() {
+  state.canvas = $('fire-canvas');
+  state.ctx = state.canvas.getContext('2d');
+
+  loadTheme();
+  buildWeightsList();
+  buildAQIReference();
+  bindEvents();
+  loadScenario(state.scenarioId);
+  resizeCanvas();
+  render();
+  registerServiceWorker();
+  updateOfflineStatus();
+}
+
+// ---------------------------------------------------------------------------
+// Theme
+// ---------------------------------------------------------------------------
+
+function loadTheme() {
+  const saved = localStorage.getItem('emberwatch-theme');
+  if (saved) {
+    state.theme = saved;
+  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+    state.theme = 'light';
+  }
+  applyTheme();
+}
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  localStorage.setItem('emberwatch-theme', state.theme);
+}
+
+function toggleTheme() {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  applyTheme();
+  render();
+}
+
+// ---------------------------------------------------------------------------
+// Service Worker
+// ---------------------------------------------------------------------------
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {
+      // SW registration failed - app still works online
+    });
+  }
+}
+
+function updateOfflineStatus() {
+  const badge = $('offline-badge');
+  const text = $('offline-text');
+  if (navigator.onLine) {
+    badge.classList.remove('offline');
+    text.textContent = 'Offline Ready';
+  } else {
+    badge.classList.add('offline');
+    text.textContent = 'Offline Mode';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario Loading
+// ---------------------------------------------------------------------------
+
+function loadScenario(scenarioId) {
+  const scenario = getScenario(scenarioId);
+  if (!scenario) return;
+
+  state.scenarioId = scenarioId;
+  state.scenario = scenario;
+
+  // Update UI
+  $('scenario-select').value = scenarioId;
+  $('scenario-desc').textContent = scenario.description;
+
+  // Update fire behavior inputs from scenario
+  $('fuel-model').value = scenario.fire.fuelModelId;
+  $('wind-speed').value = scenario.fire.windSpeedMph;
+  $('wind-direction').value = scenario.fire.windDirectionDeg;
+  $('slope').value = scenario.fire.slopeDeg;
+  $('fuel-moisture').value = Math.round(scenario.fire.deadFuelMoisture * 100);
+  updateSliderLabels();
+
+  // Create and configure grid
+  const { width, height, cellSizeM } = scenario.grid;
+  state.grid = new FireGrid(width, height, cellSizeM);
+  applyScenario(state.grid, scenario);
+
+  // Initialize PRNG with deterministic seed based on scenario
+  state.prng = createPRNG(hashString(scenarioId));
+
+  // Reset simulation state
+  state.telemetryHistory = [];
+  state.running = false;
+  if (state.simInterval) {
+    clearInterval(state.simInterval);
+    state.simInterval = null;
+  }
+
+  // Compute initial fire behavior
+  computeAndDisplayFireBehavior();
+
+  // Compute plume
+  computePlume();
+
+  // Compute zone risks
+  computeZoneRisks();
+
+  // Setup demo steps
+  state.demoSteps = getGuidedDemoSteps(scenario);
+  state.demoStep = 0;
+  state.demoActive = false;
+  updateDemoPanel();
+
+  // Clear routes
+  state.routes = [];
+  updateRouteList();
+
+  resizeCanvas();
+  render();
+  updateTelemetry();
+
+  toast(`Loaded: ${scenario.name}`, 'success');
+}
+
+function hashString(str) {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash = hash & hash;
+  }
+  return Math.abs(hash);
+}
+
+// ---------------------------------------------------------------------------
+// Fire Behavior Computation
+// ---------------------------------------------------------------------------
+
+function getFireParams() {
+  return {
+    fuelModelId: $('fuel-model').value,
+    windSpeedMph: parseFloat($('wind-speed').value),
+    windDirectionDeg: parseFloat($('wind-direction').value),
+    slopeDeg: parseFloat($('slope').value),
+    slopeAspectDeg: state.scenario?.fire?.slopeAspectDeg || 180,
+    deadFuelMoisture: parseFloat($('fuel-moisture').value) / 100,
+  };
+}
+
+function computeAndDisplayFireBehavior() {
+  const params = getFireParams();
+  const fb = computeFireBehavior(params);
+  state.fireBehavior = fb;
+
+  // Update result cards
+  $('result-ros').textContent = fb.rateOfSpread_mMin.toFixed(1);
+  $('result-intensity').textContent = fb.byramIntensity_kWM.toFixed(0);
+  $('result-flame').textContent = fb.flameLength_m.toFixed(1);
+
+  const sevEl = $('result-severity');
+  sevEl.textContent = fb.severityClass.replace('_', ' ');
+  sevEl.className = `result-value result-severity ${fb.severityClass}`;
+
+  // Update detail
+  $('fire-detail').innerHTML = `
+    L/B Ratio: ${fb.lengthToBreadthRatio.toFixed(2)} |
+    Head: ${fb.headRosMMin.toFixed(1)} m/min |
+    Back: ${fb.backingRosMMin.toFixed(1)} m/min |
+    Wind Factor: ${fb.windFactor.toFixed(2)} |
+    Slope Factor: ${fb.slopeFactor.toFixed(2)}
+  `;
+
+  // Update telemetry head ROS
+  $('telemetry-head-ros').textContent = `${fb.headRosMMin.toFixed(1)} m/min`;
+
+  // Update intensity chart
+  renderIntensityChart(fb);
+
+  return fb;
+}
+
+// ---------------------------------------------------------------------------
+// Plume Computation
+// ---------------------------------------------------------------------------
+
+function computePlume() {
+  if (!state.grid || !state.scenario) return;
+
+  const scenario = state.scenario;
+  const fb = state.fireBehavior;
+
+  // Find active fire cells for source location
+  let sourceX = scenario.ignitions[0]?.x || 0;
+  let sourceY = scenario.ignitions[0]?.y || 0;
+
+  // Use centroid of burning cells if any
+  const burningCells = [];
+  for (let y = 0; y < state.grid.height; y++) {
+    for (let x = 0; x < state.grid.width; x++) {
+      if (state.grid.getState(x, y) === CELL_STATE.BURNING) {
+        burningCells.push({ x, y });
+      }
+    }
+  }
+  if (burningCells.length > 0) {
+    sourceX = burningCells.reduce((s, c) => s + c.x, 0) / burningCells.length;
+    sourceY = burningCells.reduce((s, c) => s + c.y, 0) / burningCells.length;
+  }
+
+  // Estimate emission rate from fire behavior
+  const emissionRate = fb
+    ? estimateEmissionRate(fb, burningCells.length * state.grid.cellSizeM)
+    : scenario.plume.emissionRateGs;
+
+  const plumeParams = {
+    emissionRateGs: Math.max(emissionRate, scenario.plume.emissionRateGs * 0.1),
+    windSpeedMs: scenario.plume.windSpeedMs,
+    windDirectionDeg: parseFloat($('wind-direction').value),
+    stabilityClass: scenario.plume.stabilityClass,
+    sourceX: sourceX * state.grid.cellSizeM,
+    sourceY: sourceY * state.grid.cellSizeM,
+    plumeHeightM: scenario.plume.plumeHeightM,
+    backgroundPm25: scenario.plume.backgroundPm25,
+    gridWidth: state.grid.width,
+    gridHeight: state.grid.height,
+    cellSizeM: state.grid.cellSizeM,
+    originX: 0,
+    originY: 0,
+  };
+
+  state.plume = plumeGrid(plumeParams);
+
+  // Render AQI chart (downwind profile)
+  renderAQIChart();
+}
+
+// ---------------------------------------------------------------------------
+// Zone Risk Computation
+// ---------------------------------------------------------------------------
+
+function computeZoneRisks() {
+  if (!state.grid || !state.scenario) return;
+
+  const zones = state.scenario.zones.map(z => {
+    const distFire = distanceToNearestFire(state.grid, z.x, z.y);
+    const plumeCell = state.plume?.[z.y]?.[z.x];
+    const aqi = plumeCell?.aqi || 50;
+
+    // Count safe routes (simplified: check edge connectivity)
+    const routeInfo = findEvacuationRoutes(state.grid, state.plume, { x: z.x, y: z.y }, {
+      maxSafeAQI: 200,
+    });
+
+    return {
+      ...z,
+      distanceToFireM: distFire === Infinity ? 99999 : distFire,
+      aqi,
+      safeRouteCount: routeInfo.viableRouteCount,
+      risk: computeEvacuationRisk({
+        zoneType: z.type,
+        distanceToFireM: distFire === Infinity ? 99999 : distFire,
+        aqi,
+        safeRouteCount: routeInfo.viableRouteCount,
+        populationDensity: z.populationDensity || 0.5,
+      }),
+    };
+  });
+
+  state.zones = rankZonesByRisk(zones);
+  updateZoneList();
+}
+
+// ---------------------------------------------------------------------------
+// UI Updates
+// ---------------------------------------------------------------------------
+
+function updateSliderLabels() {
+  $('wind-speed-val').textContent = `${$('wind-speed').value} mph`;
+  $('wind-direction-val').textContent = `${$('wind-direction').value}\u00B0`;
+  $('slope-val').textContent = `${$('slope').value}\u00B0`;
+  $('fuel-moisture-val').textContent = `${$('fuel-moisture').value}%`;
+  $('sim-speed-val').textContent = `${$('sim-speed').value} ticks/s`;
+
+  // Update wind compass arrow
+  const deg = parseFloat($('wind-direction').value);
+  const rad = (deg - 90) * Math.PI / 180; // Convert to math angle
+  const arrow = $('wind-arrow');
+  if (arrow) {
+    const cx = 50, cy = 50, len = 35;
+    // Wind direction is where wind comes FROM; arrow points where it blows TOWARD
+    const towardRad = ((deg + 180) % 360 - 90) * Math.PI / 180;
+    arrow.setAttribute('x2', cx + len * Math.cos(towardRad));
+    arrow.setAttribute('y2', cy + len * Math.sin(towardRad));
+  }
+}
+
+function updateTelemetry() {
+  if (!state.grid) return;
+
+  const counts = state.grid.countStates();
+  $('telemetry-tick').textContent = state.grid.tick;
+  $('telemetry-burning').textContent = counts.burning;
+  $('telemetry-burned').textContent = counts.burned;
+  $('telemetry-area').textContent = `${state.grid.burnedAreaHectares().toFixed(1)} ha`;
+  $('telemetry-containment').textContent = `${state.grid.containmentPercent().toFixed(0)}%`;
+
+  updateSparkline();
+}
+
+function updateSparkline() {
+  const history = state.telemetryHistory;
+  if (history.length < 2) return;
+
+  const maxArea = Math.max(...history.map(h => h.burnedAreaHa), 1);
+  const w = 200, h = 40;
+
+  const areaPoints = history.map((ht, i) => {
+    const x = (i / (history.length - 1)) * w;
+    const y = h - (ht.burnedAreaHa / maxArea) * (h - 4) - 2;
+    return `${x},${y}`;
+  }).join(' ');
+
+  const conjPoints = history.map((ht, i) => {
+    const x = (i / (history.length - 1)) * w;
+    const y = h - (ht.containmentPct / 100) * (h - 4) - 2;
+    return `${x},${y}`;
+  }).join(' ');
+
+  $('sparkline-burned').setAttribute('points', areaPoints);
+  $('sparkline-containment').setAttribute('points', conjPoints);
+}
+
+function updateZoneList() {
+  const container = $('zone-list');
+
+  if (state.zones.length === 0) {
+    container.innerHTML = '<p class="empty-state">Run a scenario to see evacuation priorities.</p>';
+    return;
+  }
+
+  container.innerHTML = state.zones.map((zone, idx) => {
+    const r = zone.risk;
+    const features = Object.values(r.features).map(f => `
+      <div class="zone-feature-row">
+        <span style="min-width:80px">${f.label}</span>
+        <div class="zone-feature-bar">
+          <div class="zone-feature-bar-fill" style="width:${f.value * 100}%"></div>
+        </div>
+        <span class="zone-feature-value">${(f.value * f.weight * 100).toFixed(0)}</span>
+      </div>
+    `).join('');
+
+    return `
+      <div class="zone-card priority-${r.priority}" data-zone-idx="${idx}">
+        <div class="zone-card-header">
+          <span class="zone-name">${zone.name}</span>
+          <span class="zone-score priority-${r.priority}">${r.score}</span>
+        </div>
+        <div class="zone-meta">
+          <span class="zone-priority-badge priority-${r.priority}">${r.priority}</span>
+          <span>${ZONE_TYPES[zone.type]?.name || zone.type}</span>
+          <span>AQI ${zone.aqi}</span>
+        </div>
+        <div class="zone-features">${features}</div>
+      </div>
+    `;
+  }).join('');
+
+  // Bind click to expand
+  container.querySelectorAll('.zone-card').forEach(card => {
+    card.addEventListener('click', () => {
+      card.classList.toggle('expanded');
+      const idx = parseInt(card.dataset.zoneIdx);
+      state.selectedZone = state.zones[idx];
+      render();
+    });
+  });
+}
+
+function updateRouteList() {
+  const container = $('route-list');
+
+  if (state.routes.length === 0) {
+    container.innerHTML = '<p class="empty-state">Compute routes after running simulation.</p>';
+    return;
+  }
+
+  container.innerHTML = state.routes.map((route, idx) => {
+    const status = route.totalCost < 50 ? 'safe' : route.totalCost < 200 ? 'caution' : 'blocked';
+    const statusLabel = status === 'safe' ? 'SAFE' : status === 'caution' ? 'CAUTION' : 'HAZARD';
+    return `
+      <div class="route-item">
+        <div class="route-header">
+          <span class="route-name">Route ${idx + 1}: ${route.target?.name || 'Exit'}</span>
+          <span class="route-status ${status}">${statusLabel}</span>
+        </div>
+        <div class="route-meta">
+          Distance: ${(route.distanceM / 1000).toFixed(2)} km |
+          Cost: ${route.totalCost.toFixed(0)} |
+          Waypoints: ${route.path.length}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function buildWeightsList() {
+  const container = $('weights-list');
+  const weights = Object.values(RISK_FEATURE_WEIGHTS);
+  const maxWeight = Math.max(...weights.map(w => w.weight));
+
+  container.innerHTML = weights.map(w => `
+    <div class="weight-item">
+      <div class="weight-header">
+        <span class="weight-label">${w.label}</span>
+        <span class="weight-value">${(w.weight * 100).toFixed(0)}%</span>
+      </div>
+      <div class="weight-bar">
+        <div class="weight-bar-fill" style="width:${(w.weight / maxWeight) * 100}%"></div>
+      </div>
+      <span class="weight-desc">${w.description}</span>
+    </div>
+  `).join('');
+}
+
+function buildAQIReference() {
+  const container = $('aqi-reference');
+  container.innerHTML = PM25_AQI_BREAKPOINTS.map(bp => `
+    <div class="aqi-ref-row">
+      <span class="aqi-ref-swatch" style="background:${aqiColor(bp.aqiLow)}"></span>
+      <span class="aqi-ref-range">${bp.aqiLow}-${bp.aqiHigh}</span>
+      <span class="aqi-ref-category">${bp.category}</span>
+    </div>
+  `).join('');
+}
+
+// ---------------------------------------------------------------------------
+// Canvas Rendering
+// ---------------------------------------------------------------------------
+
+function resizeCanvas() {
+  const container = state.canvas.parentElement;
+  const rect = container.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+
+  state.canvas.width = rect.width * dpr;
+  state.canvas.height = rect.height * dpr;
+  state.canvas.style.width = `${rect.width}px`;
+  state.canvas.style.height = `${rect.height}px`;
+
+  state.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if (state.grid) {
+    const scaleX = rect.width / state.grid.width;
+    const scaleY = rect.height / state.grid.height;
+    state.cellPixelSize = Math.max(2, Math.floor(Math.min(scaleX, scaleY)));
+    state.canvasOffsetX = Math.floor((rect.width - state.cellPixelSize * state.grid.width) / 2);
+    state.canvasOffsetY = Math.floor((rect.height - state.cellPixelSize * state.grid.height) / 2);
+  }
+
+  render();
+}
+
+function render() {
+  if (!state.grid || !state.ctx) return;
+
+  const ctx = state.ctx;
+  const grid = state.grid;
+  const cellSize = state.cellPixelSize;
+  const offsetX = state.canvasOffsetX;
+  const offsetY = state.canvasOffsetY;
+
+  const rect = state.canvas.getBoundingClientRect();
+  const W = rect.width;
+  const H = rect.height;
+
+  // Clear
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim();
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw plume overlay (under fire cells)
+  if (state.showPlume && state.plume) {
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const cell = state.plume[y]?.[x];
+        if (!cell || cell.aqi <= 50) continue;
+        const alpha = Math.min(0.5, (cell.aqi / 300) * 0.5);
+        ctx.fillStyle = hexToRgba(aqiColor(cell.aqi), alpha);
+        ctx.fillRect(
+          offsetX + x * cellSize,
+          offsetY + y * cellSize,
+          cellSize,
+          cellSize
+        );
+      }
+    }
+  }
+
+  // Draw terrain cells
+  for (let y = 0; y < grid.height; y++) {
+    for (let x = 0; x < grid.width; x++) {
+      const state_val = grid.getState(x, y);
+      const px = offsetX + x * cellSize;
+      const py = offsetY + y * cellSize;
+
+      let color;
+      switch (state_val) {
+        case CELL_STATE.UNBURNABLE:
+          color = getCssVar('--unburnable');
+          break;
+        case CELL_STATE.UNBURNED: {
+          // Vary color by fuel load and elevation
+          const fuel = grid.getFuelLoad(x, y);
+          const elev = grid.getElevation(x, y);
+          const elevFactor = Math.min(1, elev / 2000);
+          const r = Math.floor(26 + fuel * 20 + elevFactor * 30);
+          const g = Math.floor(58 + fuel * 30 + elevFactor * 20);
+          const b = Math.floor(26 + fuel * 10);
+          color = `rgb(${r},${g},${b})`;
+          break;
+        }
+        case CELL_STATE.BURNING: {
+          // Animated fire color based on burn timer
+          const timer = grid.burnTimer[grid.index(x, y)];
+          const intensity = timer / 8;
+          const r = 255;
+          const g = Math.floor(77 + intensity * 100);
+          const b = Math.floor(intensity * 30);
+          color = `rgb(${r},${g},${b})`;
+          break;
+        }
+        case CELL_STATE.BURNED:
+          color = getCssVar('--burned');
+          break;
+        case CELL_STATE.FIREBREAK:
+          color = getCssVar('--firebreak');
+          break;
+        case CELL_STATE.RETARDANT:
+          color = getCssVar('--retardant');
+          break;
+        default:
+          color = getCssVar('--unburned');
+      }
+
+      ctx.fillStyle = color;
+      ctx.fillRect(px, py, cellSize, cellSize);
+    }
+  }
+
+  // Draw grid lines
+  if (state.showGrid) {
+    ctx.strokeStyle = getCssVar('--border');
+    ctx.lineWidth = 0.5;
+    for (let x = 0; x <= grid.width; x++) {
+      ctx.beginPath();
+      ctx.moveTo(offsetX + x * cellSize, offsetY);
+      ctx.lineTo(offsetX + x * cellSize, offsetY + grid.height * cellSize);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= grid.height; y++) {
+      ctx.beginPath();
+      ctx.moveTo(offsetX, offsetY + y * cellSize);
+      ctx.lineTo(offsetX + grid.width * cellSize, offsetY + y * cellSize);
+      ctx.stroke();
+    }
+  }
+
+  // Draw zones
+  if (state.showZones && state.zones.length > 0) {
+    for (const zone of state.zones) {
+      const px = offsetX + zone.x * cellSize + cellSize / 2;
+      const py = offsetY + zone.y * cellSize + cellSize / 2;
+      const r = state.selectedZone === zone ? 10 : 7;
+
+      // Zone marker
+      const priorityColors = {
+        IMMEDIATE: '#ff1744',
+        HIGH: '#ff4d00',
+        ELEVATED: '#ffab00',
+        MODERATE: '#00b0ff',
+        LOW: '#00c853',
+      };
+      const color = priorityColors[zone.risk.priority] || '#888';
+
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Zone label
+      ctx.fillStyle = getCssVar('--text-primary');
+      ctx.font = '10px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(zone.name, px, py - r - 4);
+    }
+  }
+
+  // Draw evacuation routes
+  if (state.showRoutes && state.routes.length > 0) {
+    for (let i = 0; i < state.routes.length; i++) {
+      const route = state.routes[i];
+      if (!route.path || route.path.length < 2) continue;
+
+      ctx.beginPath();
+      ctx.strokeStyle = i === 0 ? '#00c853' : 'rgba(0, 200, 83, 0.4)';
+      ctx.lineWidth = i === 0 ? 3 : 1.5;
+      ctx.setLineDash(i === 0 ? [] : [4, 4]);
+
+      for (let j = 0; j < route.path.length; j++) {
+        const p = route.path[j];
+        const px = offsetX + p.x * cellSize + cellSize / 2;
+        const py = offsetY + p.y * cellSize + cellSize / 2;
+        if (j === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Draw shelters
+  if (state.scenario?.shelters) {
+    for (const shelter of state.scenario.shelters) {
+      const px = offsetX + shelter.x * cellSize + cellSize / 2;
+      const py = offsetY + shelter.y * cellSize + cellSize / 2;
+
+      // Shield icon
+      ctx.beginPath();
+      ctx.moveTo(px, py - 8);
+      ctx.lineTo(px + 6, py - 4);
+      ctx.lineTo(px + 6, py + 2);
+      ctx.lineTo(px, py + 8);
+      ctx.lineTo(px - 6, py + 2);
+      ctx.lineTo(px - 6, py - 4);
+      ctx.closePath();
+      ctx.fillStyle = '#00b0ff';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  // Draw wind direction indicator
+  drawWindIndicator(ctx, W, H);
+}
+
+function drawWindIndicator(ctx, W, H) {
+  const deg = parseFloat($('wind-direction').value);
+  const speed = parseFloat($('wind-speed').value);
+  if (speed === 0) return;
+
+  const cx = W - 60;
+  const cy = 60;
+  const radius = 30;
+
+  // Circle background
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fill();
+  ctx.strokeStyle = getCssVar('--border-light');
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Wind arrow (points where wind blows TOWARD)
+  const towardRad = ((deg + 180) % 360 - 90) * Math.PI / 180;
+  const arrowLen = radius * 0.7;
+
+  ctx.beginPath();
+  ctx.moveTo(cx - arrowLen * Math.cos(towardRad), cy - arrowLen * Math.sin(towardRad));
+  ctx.lineTo(cx + arrowLen * Math.cos(towardRad), cy + arrowLen * Math.sin(towardRad));
+  ctx.strokeStyle = getCssVar('--accent');
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Arrowhead
+  const ax = cx + arrowLen * Math.cos(towardRad);
+  const ay = cy + arrowLen * Math.sin(towardRad);
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(ax - 8 * Math.cos(towardRad - 0.4), ay - 8 * Math.sin(towardRad - 0.4));
+  ctx.lineTo(ax - 8 * Math.cos(towardRad + 0.4), ay - 8 * Math.sin(towardRad + 0.4));
+  ctx.closePath();
+  ctx.fillStyle = getCssVar('--accent');
+  ctx.fill();
+
+  // Speed label
+  ctx.fillStyle = getCssVar('--text-primary');
+  ctx.font = '10px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${speed} mph`, cx, cy + radius + 14);
+}
+
+function getCssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function hexToRgba(hex, alpha) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+// ---------------------------------------------------------------------------
+// SVG Charts
+// ---------------------------------------------------------------------------
+
+function renderAQIChart() {
+  const svg = $('aqi-chart');
+  if (!svg || !state.plume) return;
+
+  const W = 400, H = 200;
+  const padL = 40, padR = 20, padT = 20, padB = 30;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+
+  // Compute downwind profile: sample along the wind direction from source
+  const scenario = state.scenario;
+  const windDeg = parseFloat($('wind-direction').value);
+  const windRad = ((windDeg + 180) % 360) * Math.PI / 180;
+  const windUx = Math.sin(windRad);
+  const windUy = Math.cos(windRad);
+
+  // Find source (centroid of burning cells or ignition point)
+  let sx = scenario.ignitions[0]?.x || 0;
+  let sy = scenario.ignitions[0]?.y || 0;
+
+  const profile = [];
+  const maxDist = Math.max(state.grid.width, state.grid.height);
+  for (let d = 0; d < maxDist; d++) {
+    const gx = Math.round(sx + windUx * d);
+    const gy = Math.round(sy + windUy * d);
+    if (gx < 0 || gx >= state.grid.width || gy < 0 || gy >= state.grid.height) break;
+    const cell = state.plume[gy]?.[gx];
+    if (cell) {
+      profile.push({ dist: d * state.grid.cellSizeM, aqi: cell.aqi, pm25: cell.pm25UgM3 });
+    }
+  }
+
+  if (profile.length === 0) {
+    svg.innerHTML = '<text x="200" y="100" text-anchor="middle" fill="var(--text-muted)" font-size="12">No plume data</text>';
+    return;
+  }
+
+  const maxAQI = Math.max(...profile.map(p => p.aqi), 100);
+  const maxDistM = profile[profile.length - 1].dist;
+
+  let html = '';
+
+  // AQI category background bands
+  const bands = [
+    { max: 50, color: '#00e400', label: 'Good' },
+    { max: 100, color: '#ffff00', label: 'Moderate' },
+    { max: 150, color: '#ff7e00', label: 'USG' },
+    { max: 200, color: '#ff0000', label: 'Unhealthy' },
+    { max: 300, color: '#8f3f97', label: 'Very Unhealthy' },
+    { max: 500, color: '#7e0023', label: 'Hazardous' },
+  ];
+
+  for (const band of bands) {
+    const y1 = padT + chartH - (Math.min(band.max, maxAQI) / maxAQI) * chartH;
+    const prevMax = bands[bands.indexOf(band) - 1]?.max || 0;
+    const y2 = padT + chartH - (Math.min(prevMax, maxAQI) / maxAQI) * chartH;
+    if (y1 < padT + chartH) {
+      html += `<rect x="${padL}" y="${y1}" width="${chartW}" height="${Math.max(0, y2 - y1)}" fill="${band.color}" opacity="0.15"/>`;
+    }
+  }
+
+  // Axes
+  html += `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + chartH}" stroke="var(--border-light)" stroke-width="1"/>`;
+  html += `<line x1="${padL}" y1="${padT + chartH}" x2="${padL + chartW}" y2="${padT + chartH}" stroke="var(--border-light)" stroke-width="1"/>`;
+
+  // Y-axis labels
+  for (let i = 0; i <= 4; i++) {
+    const val = (maxAQI / 4) * i;
+    const y = padT + chartH - (val / maxAQI) * chartH;
+    html += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" fill="var(--text-muted)" font-size="9">${Math.round(val)}</text>`;
+  }
+
+  // X-axis labels
+  for (let i = 0; i <= 4; i++) {
+    const val = (maxDistM / 4) * i;
+    const x = padL + (val / maxDistM) * chartW;
+    html += `<text x="${x}" y="${padT + chartH + 14}" text-anchor="middle" fill="var(--text-muted)" font-size="9">${(val / 1000).toFixed(1)}km</text>`;
+  }
+
+  // AQI line
+  const points = profile.map(p => {
+    const x = padL + (p.dist / maxDistM) * chartW;
+    const y = padT + chartH - (p.aqi / maxAQI) * chartH;
+    return `${x},${y}`;
+  }).join(' ');
+
+  html += `<polyline points="${points}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+
+  // Axis titles
+  html += `<text x="${padL + chartW / 2}" y="${H - 4}" text-anchor="middle" fill="var(--text-muted)" font-size="10">Downwind Distance</text>`;
+  html += `<text x="12" y="${padT + chartH / 2}" text-anchor="middle" fill="var(--text-muted)" font-size="10" transform="rotate(-90,12,${padT + chartH / 2})">AQI</text>`;
+
+  svg.innerHTML = html;
+}
+
+function renderIntensityChart(fb) {
+  const svg = $('intensity-chart');
+  if (!svg || !fb) return;
+
+  const W = 400, H = 200;
+  const padL = 50, padR = 50, padT = 20, padB = 30;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+
+  // Data: intensity and flame length at different wind speeds
+  const baseParams = getFireParams();
+  const windSpeeds = [0, 5, 10, 15, 20, 30, 40, 50, 60, 80];
+  const data = windSpeeds.map(ws => {
+    const result = computeFireBehavior({ ...baseParams, windSpeedMph: ws });
+    return {
+      wind: ws,
+      intensity: result.byramIntensity_kWM,
+      flame: result.flameLength_m,
+      ros: result.rateOfSpread_mMin,
+    };
+  });
+
+  const maxIntensity = Math.max(...data.map(d => d.intensity), 1);
+  const maxFlame = Math.max(...data.map(d => d.flame), 1);
+
+  let html = '';
+
+  // Axes
+  html += `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + chartH}" stroke="var(--border-light)" stroke-width="1"/>`;
+  html += `<line x1="${padL}" y1="${padT + chartH}" x2="${padL + chartW}" y2="${padT + chartH}" stroke="var(--border-light)" stroke-width="1"/>`;
+  html += `<line x1="${padL + chartW}" y1="${padT}" x2="${padL + chartW}" y2="${padT + chartH}" stroke="var(--border-light)" stroke-width="1"/>`;
+
+  // Y-axis labels (left: intensity)
+  for (let i = 0; i <= 4; i++) {
+    const val = (maxIntensity / 4) * i;
+    const y = padT + chartH - (val / maxIntensity) * chartH;
+    html += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" fill="var(--accent)" font-size="9">${Math.round(val)}</text>`;
+  }
+
+  // Y-axis labels (right: flame length)
+  for (let i = 0; i <= 4; i++) {
+    const val = (maxFlame / 4) * i;
+    const y = padT + chartH - (val / maxFlame) * chartH;
+    html += `<text x="${padL + chartW + 6}" y="${y + 4}" text-anchor="start" fill="var(--info)" font-size="9">${val.toFixed(1)}</text>`;
+  }
+
+  // X-axis labels
+  for (let i = 0; i < data.length; i++) {
+    const x = padL + (i / (data.length - 1)) * chartW;
+    html += `<text x="${x}" y="${padT + chartH + 14}" text-anchor="middle" fill="var(--text-muted)" font-size="9">${data[i].wind}</text>`;
+  }
+
+  // Intensity bars
+  const barWidth = chartW / data.length * 0.6;
+  for (let i = 0; i < data.length; i++) {
+    const x = padL + (i / (data.length - 1)) * chartW - barWidth / 2;
+    const barH = (data[i].intensity / maxIntensity) * chartH;
+    const y = padT + chartH - barH;
+    const isCurrent = Math.abs(data[i].wind - baseParams.windSpeedMph) < 3;
+    html += `<rect x="${x}" y="${y}" width="${barWidth}" height="${barH}" fill="var(--accent)" opacity="${isCurrent ? 1 : 0.4}" rx="2"/>`;
+  }
+
+  // Flame length line
+  const flamePoints = data.map((d, i) => {
+    const x = padL + (i / (data.length - 1)) * chartW;
+    const y = padT + chartH - (d.flame / maxFlame) * chartH;
+    return `${x},${y}`;
+  }).join(' ');
+  html += `<polyline points="${flamePoints}" fill="none" stroke="var(--info)" stroke-width="2"/>`;
+
+  // Data point circles on flame line
+  for (let i = 0; i < data.length; i++) {
+    const x = padL + (i / (data.length - 1)) * chartW;
+    const y = padT + chartH - (data[i].flame / maxFlame) * chartH;
+    html += `<circle cx="${x}" cy="${y}" r="3" fill="var(--info)"/>`;
+  }
+
+  // Legend
+  html += `<rect x="${padL + 10}" y="${padT + 5}" width="10" height="10" fill="var(--accent)" rx="2"/>`;
+  html += `<text x="${padL + 24}" y="${padT + 14}" fill="var(--text-muted)" font-size="9">Intensity (kW/m)</text>`;
+  html += `<line x1="${padL + 130}" y1="${padT + 10}" x2="${padL + 145}" y2="${padT + 10}" stroke="var(--info)" stroke-width="2"/>`;
+  html += `<text x="${padL + 150}" y="${padT + 14}" fill="var(--text-muted)" font-size="9">Flame (m)</text>`;
+
+  // Axis titles
+  html += `<text x="${padL + chartW / 2}" y="${H - 4}" text-anchor="middle" fill="var(--text-muted)" font-size="10">Wind Speed (mph)</text>`;
+
+  svg.innerHTML = html;
+}
+
+// ---------------------------------------------------------------------------
+// Simulation Control
+// ---------------------------------------------------------------------------
+
+function stepSimulation() {
+  if (!state.grid || !state.fireBehavior) return;
+
+  const params = {
+    fuelModelId: $('fuel-model').value,
+    windSpeedMph: parseFloat($('wind-speed').value),
+    windDirectionDeg: parseFloat($('wind-direction').value),
+    deadFuelMoisture: parseFloat($('fuel-moisture').value) / 100,
+    tickMinutes: state.scenario?.fire?.tickMinutes || 1,
+    random: state.prng,
+    burnDurationTicks: 5,
+  };
+
+  const stats = stepFire(state.grid, params);
+  state.telemetryHistory.push(stats);
+
+  // Keep history bounded
+  if (state.telemetryHistory.length > 200) {
+    state.telemetryHistory = state.telemetryHistory.slice(-200);
+  }
+
+  updateTelemetry();
+
+  // Recompute plume and zones periodically
+  if (state.grid.tick % 3 === 0) {
+    computePlume();
+    computeZoneRisks();
+  }
+
+  render();
+
+  // Stop if fire is out
+  if (stats.burning === 0 && stats.newIgnitions === 0 && state.grid.tick > 0) {
+    stopSimulation();
+    toast('Fire simulation complete - no active burning cells', 'success');
+  }
+}
+
+function startSimulation() {
+  if (state.running) return;
+  state.running = true;
+  $('btn-run').textContent = 'Pause';
+  $('btn-run').classList.remove('btn-primary');
+  $('btn-run').classList.add('btn-secondary');
+
+  const interval = 1000 / state.simSpeed;
+  state.simInterval = setInterval(stepSimulation, interval);
+}
+
+function stopSimulation() {
+  state.running = false;
+  if (state.simInterval) {
+    clearInterval(state.simInterval);
+    state.simInterval = null;
+  }
+  $('btn-run').textContent = 'Run';
+  $('btn-run').classList.add('btn-primary');
+  $('btn-run').classList.remove('btn-secondary');
+}
+
+function resetSimulation() {
+  stopSimulation();
+  loadScenario(state.scenarioId);
+}
+
+// ---------------------------------------------------------------------------
+// Canvas Interaction
+// ---------------------------------------------------------------------------
+
+function canvasToCell(clientX, clientY) {
+  const rect = state.canvas.getBoundingClientRect();
+  const x = clientX - rect.left - state.canvasOffsetX;
+  const y = clientY - rect.top - state.canvasOffsetY;
+  const cellX = Math.floor(x / state.cellPixelSize);
+  const cellY = Math.floor(y / state.cellPixelSize);
+  return { x: cellX, y: cellY };
+}
+
+function handleCanvasClick(e) {
+  if (!state.grid) return;
+  const cell = canvasToCell(e.clientX, e.clientY);
+  if (!state.grid.inBounds(cell.x, cell.y)) return;
+
+  switch (state.interactionMode) {
+    case 'ignite':
+      if (state.grid.ignite(cell.x, cell.y, 8)) {
+        toast(`Ignition point dropped at (${cell.x}, ${cell.y})`, 'warning');
+        computePlume();
+        computeZoneRisks();
+        render();
+      }
+      break;
+    case 'firebreak':
+      state.grid.setState(cell.x, cell.y, CELL_STATE.FIREBREAK);
+      render();
+      break;
+    case 'retardant':
+      state.grid.setState(cell.x, cell.y, CELL_STATE.RETARDANT);
+      render();
+      break;
+  }
+}
+
+function handleCanvasMouseDown(e) {
+  if (state.interactionMode === 'ignite') {
+    handleCanvasClick(e);
+    return;
+  }
+  state.isDrawing = true;
+  state.lastDrawCell = canvasToCell(e.clientX, e.clientY);
+  handleCanvasClick(e);
+}
+
+function handleCanvasMouseMove(e) {
+  const cell = canvasToCell(e.clientX, e.clientY);
+  $('map-coords').textContent = state.grid?.inBounds(cell.x, cell.y)
+    ? `${cell.x}, ${cell.y}`
+    : '--, --';
+
+  if (!state.isDrawing || !state.grid) return;
+  if (state.interactionMode === 'ignite') return;
+
+  const newState = state.interactionMode === 'firebreak'
+    ? CELL_STATE.FIREBREAK
+    : CELL_STATE.RETARDANT;
+
+  if (state.lastDrawCell) {
+    state.grid.drawLine(
+      state.lastDrawCell.x, state.lastDrawCell.y,
+      cell.x, cell.y,
+      newState
+    );
+  }
+  state.lastDrawCell = cell;
+  render();
+}
+
+function handleCanvasMouseUp() {
+  state.isDrawing = false;
+  state.lastDrawCell = null;
+}
+
+// ---------------------------------------------------------------------------
+// Evacuation Routes
+// ---------------------------------------------------------------------------
+
+function computeRoutes() {
+  if (!state.grid || !state.zones.length) {
+    toast('Run a scenario first', 'warning');
+    return;
+  }
+
+  state.routes = [];
+
+  // Compute routes for top 3 highest-risk zones
+  const topZones = state.zones.slice(0, 3);
+
+  for (const zone of topZones) {
+    const routeInfo = findEvacuationRoutes(
+      state.grid,
+      state.plume,
+      { x: zone.x, y: zone.y },
+      { maxSafeAQI: 200 }
+    );
+
+    if (routeInfo.bestRoute) {
+      state.routes.push({
+        ...routeInfo.bestRoute,
+        zoneName: zone.name,
+        target: { name: `${zone.name} -> Safety` },
+      });
+    }
+  }
+
+  // Also compute route from each shelter perspective
+  if (state.scenario?.shelters) {
+    for (const shelter of state.scenario.shelters) {
+      // Find nearest zone to shelter
+      let nearestZone = null;
+      let nearestDist = Infinity;
+      for (const zone of state.zones) {
+        const d = Math.sqrt((zone.x - shelter.x) ** 2 + (zone.y - shelter.y) ** 2);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestZone = zone;
+        }
+      }
+      if (nearestZone) {
+        const result = dijkstraSafeRoute(
+          state.grid,
+          state.plume,
+          { x: nearestZone.x, y: nearestZone.y },
+          { x: shelter.x, y: shelter.y },
+          { maxSafeAQI: 200 }
+        );
+        if (result.found) {
+          state.routes.push({
+            ...result,
+            zoneName: nearestZone.name,
+            target: { name: shelter.name },
+          });
+        }
+      }
+    }
+  }
+
+  updateRouteList();
+  render();
+  toast(`Computed ${state.routes.length} evacuation routes`, 'success');
+}
+
+// ---------------------------------------------------------------------------
+// Guided Demo
+// ---------------------------------------------------------------------------
+
+function updateDemoPanel() {
+  const step = state.demoSteps[state.demoStep];
+  if (!step) return;
+
+  $('demo-step-indicator').textContent = `Step ${step.step} of ${state.demoSteps.length}`;
+  $('demo-step-title').textContent = step.title;
+  $('demo-step-desc').textContent = step.description;
+  $('demo-narration').textContent = state.demoActive ? step.narration : '';
+  $('demo-progress-bar').style.width = `${(state.demoStep / state.demoSteps.length) * 100}%`;
+
+  $('btn-demo-prev').disabled = state.demoStep === 0;
+
+  if (state.demoStep === 0 && !state.demoActive) {
+    $('btn-demo-next').textContent = 'Begin Demo';
+  } else if (state.demoStep === state.demoSteps.length - 1) {
+    $('btn-demo-next').textContent = 'Finish';
+  } else {
+    $('btn-demo-next').textContent = 'Next Step';
+  }
+
+  $('btn-demo-exit').style.display = state.demoActive ? 'inline-flex' : 'none';
+}
+
+function demoNext() {
+  if (!state.demoActive && state.demoStep === 0) {
+    state.demoActive = true;
+    executeDemoStep(0);
+    updateDemoPanel();
+    return;
+  }
+
+  if (state.demoStep < state.demoSteps.length - 1) {
+    state.demoStep++;
+    executeDemoStep(state.demoStep);
+    updateDemoPanel();
+  } else {
+    // Demo complete
+    state.demoActive = false;
+    toast('Guided demo complete. Export a report to finish.', 'success');
+    updateDemoPanel();
+  }
+}
+
+function demoPrev() {
+  if (state.demoStep > 0) {
+    state.demoStep--;
+    updateDemoPanel();
+  }
+}
+
+function demoExit() {
+  state.demoActive = false;
+  state.demoStep = 0;
+  updateDemoPanel();
+}
+
+function executeDemoStep(stepIdx) {
+  const step = state.demoSteps[stepIdx];
+  if (!step) return;
+
+  switch (step.action) {
+    case 'load_scenario':
+      // Already loaded
+      break;
+    case 'show_fire_behavior':
+      computeAndDisplayFireBehavior();
+      document.querySelector('#fire-results-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      break;
+    case 'run_simulation':
+      // Run several steps
+      for (let i = 0; i < 10; i++) {
+        stepSimulation();
+      }
+      break;
+    case 'show_plume':
+      state.showPlume = true;
+      computePlume();
+      computeZoneRisks();
+      render();
+      break;
+    case 'show_routes':
+      state.showRoutes = true;
+      computeRoutes();
+      break;
+    case 'export_report':
+      toast('Use the Export panel to download your situation report', 'success');
+      break;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Export Functions
+// ---------------------------------------------------------------------------
+
+function doExportGeoJSON() {
+  if (!state.grid) return;
+  const geojson = exportFirePerimeterGeoJSON(state.grid, {
+    scenarioName: state.scenario?.name || 'EmberWatch',
+  });
+  downloadFile(JSON.stringify(geojson, null, 2), 'emberwatch-fire-perimeter.geojson', 'application/geo+json');
+  toast('GeoJSON fire perimeter exported', 'success');
+}
+
+function doExportCSV() {
+  if (state.telemetryHistory.length === 0) {
+    toast('Run the simulation first to generate telemetry', 'warning');
+    return;
+  }
+  const csv = exportTelemetryCSV(state.telemetryHistory);
+  downloadFile(csv, 'emberwatch-telemetry.csv', 'text/csv');
+  toast('Telemetry CSV exported', 'success');
+}
+
+function doExportJSON() {
+  if (!state.grid || !state.fireBehavior) return;
+  const report = exportSituationReport({
+    scenario: state.scenario,
+    fireBehavior: state.fireBehavior,
+    grid: state.grid,
+    plume: state.plume,
+    zones: state.zones,
+    routes: state.routes,
+    telemetryHistory: state.telemetryHistory,
+  });
+  downloadFile(JSON.stringify(report, null, 2), 'emberwatch-situation-report.json', 'application/json');
+  toast('Situation report JSON exported', 'success');
+}
+
+function doExportZoneCSV() {
+  if (state.zones.length === 0) {
+    toast('No zone data to export', 'warning');
+    return;
+  }
+  const csv = exportZoneRiskCSV(state.zones);
+  downloadFile(csv, 'emberwatch-zone-risk.csv', 'text/csv');
+  toast('Zone risk CSV exported', 'success');
+}
+
+// ---------------------------------------------------------------------------
+// Toast Notifications
+// ---------------------------------------------------------------------------
+
+function toast(message, type = 'info') {
+  const container = $('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 300);
+  }, 3000);
+}
+
+// ---------------------------------------------------------------------------
+// Event Binding
+// ---------------------------------------------------------------------------
+
+function bindEvents() {
+  // Theme
+  $('theme-toggle').addEventListener('click', toggleTheme);
+
+  // Scenario
+  $('scenario-select').addEventListener('change', (e) => {
+    loadScenario(e.target.value);
+  });
+
+  // Sliders
+  ['wind-speed', 'wind-direction', 'slope', 'fuel-moisture', 'sim-speed'].forEach(id => {
+    $(id).addEventListener('input', () => {
+      updateSliderLabels();
+      if (id === 'sim-speed') {
+        state.simSpeed = parseFloat($('sim-speed').value);
+        if (state.running) {
+          stopSimulation();
+          startSimulation();
+        }
+      } else {
+        computeAndDisplayFireBehavior();
+        computePlume();
+        render();
+      }
+    });
+  });
+
+  // Fuel model
+  $('fuel-model').addEventListener('change', () => {
+    computeAndDisplayFireBehavior();
+    computePlume();
+    render();
+  });
+
+  // Compute button
+  $('btn-compute').addEventListener('click', () => {
+    computeAndDisplayFireBehavior();
+    computePlume();
+    computeZoneRisks();
+    render();
+    toast('Fire behavior computed', 'success');
+  });
+
+  // Interaction mode buttons
+  $('btn-ignite-mode').addEventListener('click', () => setInteractionMode('ignite'));
+  $('btn-firebreak-mode').addEventListener('click', () => setInteractionMode('firebreak'));
+  $('btn-retardant-mode').addEventListener('click', () => setInteractionMode('retardant'));
+
+  // Simulation controls
+  $('btn-run').addEventListener('click', () => {
+    if (state.running) stopSimulation();
+    else startSimulation();
+  });
+  $('btn-step').addEventListener('click', stepSimulation);
+  $('btn-reset').addEventListener('click', resetSimulation);
+
+  // Map toolbar toggles
+  $('btn-toggle-plume').addEventListener('click', () => {
+    state.showPlume = !state.showPlume;
+    $('btn-toggle-plume').classList.toggle('active', state.showPlume);
+    render();
+  });
+  $('btn-toggle-zones').addEventListener('click', () => {
+    state.showZones = !state.showZones;
+    $('btn-toggle-zones').classList.toggle('active', state.showZones);
+    render();
+  });
+  $('btn-toggle-routes').addEventListener('click', () => {
+    state.showRoutes = !state.showRoutes;
+    $('btn-toggle-routes').classList.toggle('active', state.showRoutes);
+    render();
+  });
+  $('btn-toggle-grid').addEventListener('click', () => {
+    state.showGrid = !state.showGrid;
+    $('btn-toggle-grid').classList.toggle('active', state.showGrid);
+    render();
+  });
+
+  // Set initial toggle states
+  $('btn-toggle-plume').classList.add('active');
+  $('btn-toggle-zones').classList.add('active');
+  $('btn-toggle-routes').classList.add('active');
+
+  // Canvas events
+  state.canvas.addEventListener('mousedown', handleCanvasMouseDown);
+  state.canvas.addEventListener('mousemove', handleCanvasMouseMove);
+  state.canvas.addEventListener('mouseup', handleCanvasMouseUp);
+  state.canvas.addEventListener('mouseleave', handleCanvasMouseUp);
+
+  // Touch events for mobile
+  state.canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    handleCanvasMouseDown({ clientX: touch.clientX, clientY: touch.clientY });
+  });
+  state.canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    handleCanvasMouseMove({ clientX: touch.clientX, clientY: touch.clientY });
+  });
+  state.canvas.addEventListener('touchend', handleCanvasMouseUp);
+
+  // Routes
+  $('btn-compute-routes').addEventListener('click', computeRoutes);
+
+  // Export
+  $('btn-export-geojson').addEventListener('click', doExportGeoJSON);
+  $('btn-export-csv').addEventListener('click', doExportCSV);
+  $('btn-export-json').addEventListener('click', doExportJSON);
+  $('btn-export-zones').addEventListener('click', doExportZoneCSV);
+
+  // Demo
+  $('btn-demo-next').addEventListener('click', demoNext);
+  $('btn-demo-prev').addEventListener('click', demoPrev);
+  $('btn-demo-exit').addEventListener('click', demoExit);
+
+  // Resize
+  window.addEventListener('resize', resizeCanvas);
+
+  // Online/offline
+  window.addEventListener('online', updateOfflineStatus);
+  window.addEventListener('offline', updateOfflineStatus);
+}
+
+function setInteractionMode(mode) {
+  state.interactionMode = mode;
+
+  // Update button states
+  $('btn-ignite-mode').classList.toggle('active', mode === 'ignite');
+  $('btn-firebreak-mode').classList.toggle('active', mode === 'firebreak');
+  $('btn-retardant-mode').classList.toggle('active', mode === 'retardant');
+
+  // Update toolbar label
+  const labels = {
+    ignite: 'Select mode: Ignite (click to drop fire)',
+    firebreak: 'Select mode: Firebreak (drag to draw)',
+    retardant: 'Select mode: Retardant (drag to draw)',
+  };
+  $('toolbar-mode').textContent = labels[mode];
+
+  // Update cursor
+  state.canvas.style.cursor = mode === 'ignite' ? 'crosshair' : 'cell';
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}

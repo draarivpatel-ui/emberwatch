@@ -1,0 +1,480 @@
+/**
+ * EmberWatch Regional Scenario Definitions
+ * Four realistic wildfire scenarios for the guided judge demo.
+ * Pure JavaScript, zero external dependencies.
+ */
+
+import { FUEL_MODELS } from './rothermel.js';
+import { ZONE_TYPES } from './evacuate.js';
+
+// ---------------------------------------------------------------------------
+// Scenario Definitions
+// ---------------------------------------------------------------------------
+
+export const SCENARIOS = {
+  CALIFORNIA_CHAPARRAL: {
+    id: 'CALIFORNIA_CHAPARRAL',
+    name: 'California Chaparral - Santa Ana Winds',
+    shortName: 'CA Chaparral',
+    region: 'Southern California',
+    description:
+      'Wind-driven chaparral fire under extreme Santa Ana conditions. ' +
+      'Dry northeast winds push fire rapidly through dense brush toward WUI communities. ' +
+      'Based on conditions similar to the 2017 Thomas Fire and 2003 Cedar Fire.',
+    longDescription:
+      'Santa Ana winds create extreme fire behavior in Southern California chaparral. ' +
+      'Single-digit fuel moistures, 40+ mph winds, and steep terrain combine to produce ' +
+      'fire spread rates exceeding 100 m/min. This scenario tests the Rothermel model\'s ' +
+      'ability to capture wind-driven extreme fire behavior and the evacuation router\'s ' +
+      'capacity to find safe corridors through rapidly changing conditions.',
+
+    // Grid configuration
+    grid: { width: 60, height: 40, cellSizeM: 30 },
+
+    // Fire behavior parameters
+    fire: {
+      fuelModelId: 'CHAPARRAL_BRUSH',
+      windSpeedMph: 45,
+      windDirectionDeg: 45, // Santa Ana: from NE, blowing toward SW
+      slopeDeg: 25,
+      slopeAspectDeg: 225,
+      deadFuelMoisture: 0.04,
+      tickMinutes: 2,
+    },
+
+    // Smoke plume parameters
+    plume: {
+      emissionRateGs: 5000,
+      windSpeedMs: 20,
+      windDirectionDeg: 45,
+      stabilityClass: 'D',
+      plumeHeightM: 100,
+      backgroundPm25: 8,
+    },
+
+    // Terrain: elevation function (x, y) => meters
+    terrain: {
+      type: 'ridge',
+      baseElevation: 200,
+      ridgeHeight: 800,
+      ridgeDirection: 'NW_SE',
+    },
+
+    // Initial ignition points (grid coordinates)
+    ignitions: [{ x: 50, y: 5 }],
+
+    // Pre-defined firebreaks
+    firebreaks: [
+      { x0: 10, y0: 20, x1: 10, y1: 35 }, // N-S firebreak on west side
+    ],
+
+    // Vulnerable community zones
+    zones: [
+      { type: 'SCHOOL', x: 15, y: 30, name: 'Oak View Elementary', populationDensity: 0.7 },
+      { type: 'HOSPITAL', x: 8, y: 25, name: 'Valley Medical Center', populationDensity: 0.5 },
+      { type: 'SENIOR_CENTER', x: 20, y: 35, name: 'Golden Years Retirement', populationDensity: 0.6 },
+      { type: 'SINGLE_EXIT_ROAD', x: 25, y: 38, name: 'Canyon Ridge Drive', populationDensity: 0.8 },
+      { type: 'RESIDENTIAL', x: 12, y: 32, name: 'Sunset Hills Neighborhood', populationDensity: 0.9 },
+    ],
+
+    // Evacuation shelter locations (safe destinations)
+    shelters: [
+      { x: 2, y: 38, name: 'Fairgrounds Evacuation Center' },
+      { x: 5, y: 2, name: 'North High School Shelter' },
+    ],
+
+    // Guided demo narration
+    demoNarrative: [
+      'Santa Ana winds are pushing a chaparral fire toward foothill communities at over 80 meters per minute.',
+      'Watch how the Rothermel model captures the extreme wind-driven spread rate with 4% fuel moisture.',
+      'The smoke plume carries PM2.5 deep into populated areas downwind of the fire front.',
+      'Oak View Elementary and the Canyon Ridge single-exit neighborhood face immediate evacuation priority.',
+      'The evacuation router identifies the fairgrounds as the safest corridor, avoiding the smoke plume.',
+      'Export the full situation report for incident command review.',
+    ],
+  },
+
+  TEXAS_HILL_COUNTRY: {
+    id: 'TEXAS_HILL_COUNTRY',
+    name: 'Texas Hill Country Grassfire',
+    shortName: 'TX Grassfire',
+    region: 'Central Texas',
+    description:
+      'Fast-moving grassfire in the Texas Hill Country under dry cold front conditions. ' +
+      'Cured short grass fuels produce rapid spread rates with moderate intensity. ' +
+      'Based on conditions similar to the 2011 Bastrop County Complex fire.',
+    longDescription:
+      'Texas Hill Country grassfires are characterized by extremely fast spread rates in cured ' +
+      'short grass fuels. While flame lengths are shorter than chaparral or timber fires, the ' +
+      'rapid forward progress can outrun evacuation efforts. This scenario demonstrates how ' +
+      'fuel model selection dramatically changes predicted fire behavior and how the cellular ' +
+      'automaton captures grassfire spread dynamics.',
+
+    grid: { width: 60, height: 40, cellSizeM: 30 },
+
+    fire: {
+      fuelModelId: 'SHORT_GRASS',
+      windSpeedMph: 25,
+      windDirectionDeg: 180, // From south, blowing north (cold front)
+      slopeDeg: 8,
+      slopeAspectDeg: 0,
+      deadFuelMoisture: 0.06,
+      tickMinutes: 1,
+    },
+
+    plume: {
+      emissionRateGs: 800,
+      windSpeedMs: 12,
+      windDirectionDeg: 180,
+      stabilityClass: 'C',
+      plumeHeightM: 30,
+      backgroundPm25: 12,
+    },
+
+    terrain: {
+      type: 'rolling',
+      baseElevation: 300,
+      ridgeHeight: 150,
+      ridgeDirection: 'E_W',
+    },
+
+    ignitions: [{ x: 30, y: 35 }],
+
+    firebreaks: [
+      { x0: 5, y0: 15, x1: 55, y1: 15 }, // E-W highway firebreak
+    ],
+
+    zones: [
+      { type: 'SCHOOL', x: 20, y: 10, name: 'Hill Country Charter School', populationDensity: 0.6 },
+      { type: 'RESIDENTIAL', x: 35, y: 8, name: 'Pecan Grove Ranch Homes', populationDensity: 0.7 },
+      { type: 'SINGLE_EXIT_ROAD', x: 40, y: 12, name: 'County Road 142', populationDensity: 0.5 },
+      { type: 'COMMERCIAL', x: 25, y: 5, name: 'Highway 71 Business District', populationDensity: 0.4 },
+    ],
+
+    shelters: [
+      { x: 2, y: 2, name: 'Community Center Shelter' },
+      { x: 57, y: 2, name: 'East Side Fire Station' },
+    ],
+
+    demoNarrative: [
+      'A dry cold front pushes a grassfire north across cured Hill Country rangeland.',
+      'Short grass fuels produce spread rates over 60 m/min despite lower flame lengths.',
+      'The highway at the middle of the map acts as a partial firebreak, slowing but not stopping spread.',
+      'Hill Country Charter School sits directly in the path of the fire front.',
+      'Evacuation routes north are compromised by smoke; the router finds the eastern corridor.',
+      'Grassfire scenarios show why early warning time is measured in minutes, not hours.',
+    ],
+  },
+
+  PACIFIC_NW_TIMBER: {
+    id: 'PACIFIC_NW_TIMBER',
+    name: 'Pacific NW Timber Ridge',
+    shortName: 'PNW Timber',
+    region: 'Cascades, Oregon/Washington',
+    description:
+      'Timing fire in dense Pacific Northwest timber litter and slash on steep terrain. ' +
+      'Topographic slope drives uphill spread in dense forest fuels. ' +
+      'Based on conditions similar to the 2020 Labor Day fires in Oregon.',
+    longDescription:
+      'Pacific Northwest timber fires combine heavy fuel loads with steep terrain to produce ' +
+      'long-duration, high-intensity fire events. The Rothermel model captures the influence ' +
+      'of slope on spread rate, while the smoke plume model tracks PM2.5 impacts on downwind ' +
+      'communities in river valleys. This scenario tests slope-driven fire behavior and ' +
+      'long-range smoke transport.',
+
+    grid: { width: 60, height: 40, cellSizeM: 30 },
+
+    fire: {
+      fuelModelId: 'TIMBER_LITTER',
+      windSpeedMph: 15,
+      windDirectionDeg: 270, // From west (onshore flow)
+      slopeDeg: 35,
+      slopeAspectDeg: 90, // East-facing slope (fire spreads uphill to the east)
+      deadFuelMoisture: 0.10,
+      tickMinutes: 2,
+    },
+
+    plume: {
+      emissionRateGs: 2000,
+      windSpeedMs: 8,
+      windDirectionDeg: 270,
+      stabilityClass: 'E',
+      plumeHeightM: 80,
+      backgroundPm25: 6,
+    },
+
+    terrain: {
+      type: 'steep_ridge',
+      baseElevation: 500,
+      ridgeHeight: 1200,
+      ridgeDirection: 'N_S',
+    },
+
+    ignitions: [{ x: 10, y: 20 }],
+
+    firebreaks: [
+      { x0: 30, y0: 5, x1: 30, y1: 35 }, // N-S ridge road
+    ],
+
+    zones: [
+      { type: 'RESIDENTIAL', x: 45, y: 15, name: 'Riverbend Valley Homes', populationDensity: 0.6 },
+      { type: 'SCHOOL', x: 50, y: 25, name: 'Cascade Mountain School', populationDensity: 0.5 },
+      { type: 'SENIOR_CENTER', x: 40, y: 30, name: 'Evergreen Senior Living', populationDensity: 0.7 },
+      { type: 'HOSPITAL', x: 55, y: 10, name: 'Valley General Hospital', populationDensity: 0.4 },
+    ],
+
+    shelters: [
+      { x: 57, y: 38, name: 'County Fairgrounds' },
+      { x: 2, y: 2, name: 'West Ridge Ranger Station' },
+    ],
+
+    demoNarrative: [
+      'A dry lightning storm ignites timber litter on a steep east-facing slope in the Cascades.',
+      'Topographic slope drives the fire uphill at accelerating rates, independent of wind.',
+      'Stable atmospheric conditions trap smoke in the river valley below.',
+      'Riverbend Valley Homes face increasing PM2.5 concentrations as the plume settles.',
+      'The ridge road firebreak slows spread, buying time for valley evacuations.',
+      'Slope-driven fires demonstrate why terrain matters as much as wind in fire modeling.',
+    ],
+  },
+
+  WUI_SUBURB_SINGLE_EXIT: {
+    id: 'WUI_SUBURB_SINGLE_EXIT',
+    name: 'WUI Suburb - Single-Exit Neighborhood',
+    shortName: 'WUI Single-Exit',
+    region: 'Wildland-Urban Interface, Colorado',
+    description:
+      'Wind-driven fire threatening a wildland-urban interface suburb with limited egress. ' +
+      'Single-exit roads create evacuation bottlenecks under fast-spreading fire conditions. ' +
+      'Based on conditions similar to the 2021 Marshall Fire in Colorado.',
+    longDescription:
+      'Wildland-urban interface fires present unique evacuation challenges when neighborhoods ' +
+      'have limited road access. This scenario models a suburban development with a single ' +
+      'exit road threatened by a wind-driven fire. The evacuation priority classifier identifies ' +
+      'the single-exit neighborhood as highest risk, while the Dijkstra router must find ' +
+      'creative safe corridors through partially compromised road networks.',
+
+    grid: { width: 60, height: 40, cellSizeM: 30 },
+
+    fire: {
+      fuelModelId: 'CHAPARRAL_BRUSH',
+      windSpeedMph: 55,
+      windDirectionDeg: 315, // From NW, blowing SE
+      slopeDeg: 12,
+      slopeAspectDeg: 135,
+      deadFuelMoisture: 0.05,
+      tickMinutes: 1,
+    },
+
+    plume: {
+      emissionRateGs: 3000,
+      windSpeedMs: 25,
+      windDirectionDeg: 315,
+      stabilityClass: 'D',
+      plumeHeightM: 60,
+      backgroundPm25: 10,
+    },
+
+    terrain: {
+      type: 'gentle',
+      baseElevation: 1600,
+      ridgeHeight: 200,
+      ridgeDirection: 'NW_SE',
+    },
+
+    ignitions: [{ x: 5, y: 5 }],
+
+    firebreaks: [
+      { x0: 20, y0: 0, x1: 20, y1: 15 }, // Partial defensible space
+    ],
+
+    zones: [
+      { type: 'SINGLE_EXIT_ROAD', x: 40, y: 30, name: 'Summit Drive (Single Exit)', populationDensity: 0.95 },
+      { type: 'SCHOOL', x: 35, y: 25, name: 'Foothills Elementary', populationDensity: 0.8 },
+      { type: 'RESIDENTIAL', x: 45, y: 35, name: 'Summit Ridge Neighborhood', populationDensity: 0.9 },
+      { type: 'RESIDENTIAL', x: 30, y: 35, name: 'Meadow View Estates', populationDensity: 0.7 },
+      { type: 'SENIOR_CENTER', x: 50, y: 20, name: 'Mountain View Assisted Living', populationDensity: 0.6 },
+      { type: 'HOSPITAL', x: 55, y: 35, name: 'Foothills Medical Center', populationDensity: 0.5 },
+    ],
+
+    shelters: [
+      { x: 58, y: 2, name: 'Regional Evacuation Center' },
+      { x: 2, y: 38, name: 'South Community Park' },
+    ],
+
+    demoNarrative: [
+      'Extreme winds drive a fire toward a WUI suburb with limited road access.',
+      'Summit Drive is the only exit for 400 homes, creating a critical evacuation bottleneck.',
+      'The risk classifier flags the single-exit neighborhood as IMMEDIATE priority.',
+      'Watch the fire front approach while the router searches for safe corridors.',
+      'Smoke crosses the primary evacuation route, forcing the router to find alternatives.',
+      'This scenario shows why evacuation planning must account for road network topology.',
+    ],
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Scenario Utilities
+// ---------------------------------------------------------------------------
+
+/**
+ * Get a scenario by ID.
+ */
+export function getScenario(id) {
+  return SCENARIOS[id] || null;
+}
+
+/**
+ * Get all scenario IDs.
+ */
+export function listScenarioIds() {
+  return Object.keys(SCENARIOS);
+}
+
+/**
+ * Get all scenarios as an array.
+ */
+export function listScenarios() {
+  return Object.values(SCENARIOS);
+}
+
+/**
+ * Generate elevation grid from a scenario terrain definition.
+ *
+ * @param {Object} terrain - Terrain definition from scenario
+ * @param {number} width - Grid width
+ * @param {number} height - Grid height
+ * @returns {Float32Array} Elevation values
+ */
+export function generateTerrain(terrain, width, height) {
+  const elevations = new Float32Array(width * height);
+  const { type, baseElevation, ridgeHeight, ridgeDirection } = terrain;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x;
+      const nx = x / width;  // 0-1 normalized
+      const ny = y / height; // 0-1 normalized
+
+      switch (type) {
+        case 'ridge': {
+          // NW-SE trending ridge
+          const ridgePos = ridgeDirection === 'NW_SE'
+            ? Math.abs(nx - ny)
+            : Math.abs(nx + ny - 1);
+          elevations[idx] = baseElevation + ridgeHeight * Math.exp(-(ridgePos * ridgePos) / 0.05);
+          break;
+        }
+        case 'steep_ridge': {
+          // N-S trending steep ridge
+          const distFromCenter = Math.abs(nx - 0.3);
+          elevations[idx] = baseElevation + ridgeHeight * Math.exp(-(distFromCenter * distFromCenter) / 0.02);
+          break;
+        }
+        case 'rolling': {
+          // Gentle rolling hills
+          elevations[idx] = baseElevation +
+            ridgeHeight * 0.5 * Math.sin(nx * Math.PI * 2) * Math.cos(ny * Math.PI * 2) +
+            ridgeHeight * 0.3 * Math.sin(nx * Math.PI * 4);
+          break;
+        }
+        case 'gentle': {
+          // Very gentle terrain
+          elevations[idx] = baseElevation + ridgeHeight * nx * 0.3 + ridgeHeight * ny * 0.2;
+          break;
+        }
+        default: {
+          elevations[idx] = baseElevation;
+        }
+      }
+    }
+  }
+
+  return elevations;
+}
+
+/**
+ * Apply a scenario to a FireGrid.
+ * Sets terrain, firebreaks, and initial ignitions.
+ *
+ * @param {FireGrid} grid - The grid to configure
+ * @param {Object} scenario - Scenario definition
+ */
+export function applyScenario(grid, scenario) {
+  // Set terrain
+  const elevations = generateTerrain(scenario.terrain, grid.width, grid.height);
+  for (let i = 0; i < elevations.length; i++) {
+    grid.elevation[i] = elevations[i];
+  }
+
+  // Set fuel load variation (some cells have less fuel)
+  for (let y = 0; y < grid.height; y++) {
+    for (let x = 0; x < grid.width; x++) {
+      const idx = grid.index(x, y);
+      // Deterministic fuel variation based on position
+      const variation = 0.7 + 0.3 * Math.sin(x * 0.3) * Math.cos(y * 0.2);
+      grid.fuelLoad[idx] = Math.max(0.3, Math.min(1.0, variation));
+    }
+  }
+
+  // Apply firebreaks
+  for (const fb of scenario.firebreaks || []) {
+    grid.drawLine(fb.x0, fb.y0, fb.x1, fb.y1, 4); // CELL_STATE.FIREBREAK
+  }
+
+  // Set initial ignitions
+  for (const ign of scenario.ignitions || []) {
+    grid.ignite(ign.x, ign.y, 8);
+  }
+}
+
+/**
+ * Get the 6-step guided judge demo steps.
+ * Returns a generic 6-step structure that works with any scenario.
+ */
+export function getGuidedDemoSteps(scenario) {
+  return [
+    {
+      step: 1,
+      title: 'Load Scenario',
+      description: `Loading ${scenario.name}. ${scenario.description}`,
+      action: 'load_scenario',
+      narration: scenario.demoNarrative[0],
+    },
+    {
+      step: 2,
+      title: 'Fire Behavior Analysis',
+      description: 'Rothermel surface fire spread model computes rate of spread, Byram intensity, and flame length from fuel, wind, slope, and moisture inputs.',
+      action: 'show_fire_behavior',
+      narration: scenario.demoNarrative[1],
+    },
+    {
+      step: 3,
+      title: 'Run Fire Spread Simulation',
+      description: 'Cellular automata advances the fire perimeter across the landscape with wind and slope bias. Watch the burned area and containment telemetry update in real time.',
+      action: 'run_simulation',
+      narration: scenario.demoNarrative[2],
+    },
+    {
+      step: 4,
+      title: 'Smoke Plume & AQI Impact',
+      description: 'Gaussian plume model computes downwind PM2.5 concentrations and maps US EPA AQI zones. Vulnerable communities are scored by the multi-feature risk classifier.',
+      action: 'show_plume',
+      narration: scenario.demoNarrative[3],
+    },
+    {
+      step: 5,
+      title: 'Evacuation Route Optimization',
+      description: 'Dijkstra shortest-safe-path algorithm finds evacuation corridors avoiding active fire and hazardous smoke cells. Compare routes for each vulnerable zone.',
+      action: 'show_routes',
+      narration: scenario.demoNarrative[4],
+    },
+    {
+      step: 6,
+      title: 'Export Situation Report',
+      description: 'Generate a complete GeoJSON/CSV/JSON situation report for incident command. All computations are deterministic and reproducible offline.',
+      action: 'export_report',
+      narration: scenario.demoNarrative[5],
+    },
+  ];
+}

@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="EmberWatch: Offline Wildfire Rothermel Spread, Smoke Plume & Evacuation Corridor Early-Warning Workbench">
+  <meta name="theme-color" content="#0a0e14">
+  <title>EmberWatch | Wildfire Early-Warning Workbench</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff4d00'/%3E%3Cpath d='M16 6 L22 18 L18 18 L20 26 L12 16 L16 16 Z' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+  <div id="app">
+
+    <!-- ==================== HEADER ==================== -->
+    <header class="header">
+      <div class="header-left">
+        <div class="logo">
+          <svg viewBox="0 0 32 32" width="36" height="36" aria-hidden="true">
+            <rect width="32" height="32" rx="6" fill="var(--accent)"/>
+            <path d="M16 6 L22 18 L18 18 L20 26 L12 16 L16 16 Z" fill="#fff"/>
+          </svg>
+          <div class="logo-text">
+            <span class="logo-name">EmberWatch</span>
+            <span class="logo-tag">Wildfire Early-Warning Workbench</span>
+          </div>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="offline-badge" id="offline-badge">
+          <span class="offline-dot"></span>
+          <span id="offline-text">Offline Ready</span>
+        </span>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme" title="Toggle light/dark theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== MAIN LAYOUT ==================== -->
+    <main class="main">
+
+      <!-- ---------- LEFT SIDEBAR: Controls ---------- -->
+      <aside class="sidebar sidebar-left">
+
+        <!-- Scenario Selector -->
+        <section class="panel">
+          <h2 class="panel-title">Scenario</h2>
+          <select id="scenario-select" class="select">
+            <option value="CALIFORNIA_CHAPARRAL">California Chaparral - Santa Ana</option>
+            <option value="TEXAS_HILL_COUNTRY">Texas Hill Country Grassfire</option>
+            <option value="PACIFIC_NW_TIMBER">Pacific NW Timber Ridge</option>
+            <option value="WUI_SUBURB_SINGLE_EXIT">WUI Suburb - Single Exit</option>
+          </select>
+          <p class="scenario-desc" id="scenario-desc">Loading...</p>
+        </section>
+
+        <!-- Fire Behavior Inputs -->
+        <section class="panel">
+          <h2 class="panel-title">Fire Behavior Inputs</h2>
+
+          <div class="form-group">
+            <label for="fuel-model">Fuel Model (Anderson)</label>
+            <select id="fuel-model" class="select">
+              <option value="SHORT_GRASS">Short Grass (FM1)</option>
+              <option value="CHAPARRAL_BRUSH" selected>Chaparral Brush (FM4)</option>
+              <option value="TIMBER_LITTER">Timber Litter (FM10)</option>
+              <option value="SLASH">Slash (FM12)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="wind-speed">Wind Speed <span class="label-value" id="wind-speed-val">10 mph</span></label>
+            <input type="range" id="wind-speed" min="0" max="80" value="10" step="1" class="slider">
+          </div>
+
+          <div class="form-group">
+            <label for="wind-direction">Wind Direction <span class="label-value" id="wind-direction-val">270°</span></label>
+            <input type="range" id="wind-direction" min="0" max="359" value="270" step="1" class="slider">
+            <div class="wind-compass" id="wind-compass">
+              <svg viewBox="0 0 100 100" width="80" height="80">
+                <circle cx="50" cy="50" r="45" fill="none" stroke="var(--border)" stroke-width="1"/>
+                <text x="50" y="12" text-anchor="middle" fill="var(--text-muted)" font-size="10">N</text>
+                <text x="50" y="92" text-anchor="middle" fill="var(--text-muted)" font-size="10">S</text>
+                <text x="8" y="54" text-anchor="middle" fill="var(--text-muted)" font-size="10">W</text>
+                <text x="92" y="54" text-anchor="middle" fill="var(--text-muted)" font-size="10">E</text>
+                <line id="wind-arrow" x1="50" y1="50" x2="50" y2="15" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+                <circle cx="50" cy="50" r="4" fill="var(--accent)"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="slope">Terrain Slope <span class="label-value" id="slope-val">10°</span></label>
+            <input type="range" id="slope" min="0" max="60" value="10" step="1" class="slider">
+          </div>
+
+          <div class="form-group">
+            <label for="fuel-moisture">Dead Fuel Moisture <span class="label-value" id="fuel-moisture-val">8%</span></label>
+            <input type="range" id="fuel-moisture" min="2" max="40" value="8" step="1" class="slider">
+          </div>
+
+          <button class="btn btn-primary btn-full" id="btn-compute">Compute Fire Behavior</button>
+        </section>
+
+        <!-- Fire Behavior Results -->
+        <section class="panel" id="fire-results-panel">
+          <h2 class="panel-title">Fire Behavior Outputs</h2>
+          <div class="result-grid" id="fire-results">
+            <div class="result-card">
+              <span class="result-label">Rate of Spread</span>
+              <span class="result-value" id="result-ros">--</span>
+              <span class="result-unit">m/min</span>
+            </div>
+            <div class="result-card">
+              <span class="result-label">Byram Intensity</span>
+              <span class="result-value" id="result-intensity">--</span>
+              <span class="result-unit">kW/m</span>
+            </div>
+            <div class="result-card">
+              <span class="result-label">Flame Length</span>
+              <span class="result-value" id="result-flame">--</span>
+              <span class="result-unit">m</span>
+            </div>
+            <div class="result-card">
+              <span class="result-label">Severity</span>
+              <span class="result-value result-severity" id="result-severity">--</span>
+              <span class="result-unit"></span>
+            </div>
+          </div>
+          <div class="result-detail" id="fire-detail"></div>
+        </section>
+
+        <!-- Simulation Controls -->
+        <section class="panel">
+          <h2 class="panel-title">Fire Simulation</h2>
+          <div class="btn-row">
+            <button class="btn btn-secondary" id="btn-ignite-mode" title="Click map to drop ignition points">
+              <span class="btn-icon">+</span> Ignite
+            </button>
+            <button class="btn btn-secondary" id="btn-firebreak-mode" title="Draw firebreak lines on map">
+              <span class="btn-icon">/</span> Firebreak
+            </button>
+            <button class="btn btn-secondary" id="btn-retardant-mode" title="Draw retardant lines on map">
+              <span class="btn-icon">~</span> Retardant
+            </button>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btn-run">Run</button>
+            <button class="btn btn-secondary" id="btn-step">Step</button>
+            <button class="btn btn-secondary" id="btn-reset">Reset</button>
+          </div>
+          <div class="form-group">
+            <label for="sim-speed">Simulation Speed <span class="label-value" id="sim-speed-val">5 ticks/s</span></label>
+            <input type="range" id="sim-speed" min="1" max="20" value="5" step="1" class="slider">
+          </div>
+        </section>
+
+        <!-- Telemetry -->
+        <section class="panel">
+          <h2 class="panel-title">Live Telemetry</h2>
+          <div class="telemetry-grid">
+            <div class="telemetry-item">
+              <span class="telemetry-label">Tick</span>
+              <span class="telemetry-value" id="telemetry-tick">0</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">Burning</span>
+              <span class="telemetry-value telemetry-fire" id="telemetry-burning">0</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">Burned</span>
+              <span class="telemetry-value" id="telemetry-burned">0</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">Burned Area</span>
+              <span class="telemetry-value" id="telemetry-area">0 ha</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">Containment</span>
+              <span class="telemetry-value" id="telemetry-containment">100%</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">Head ROS</span>
+              <span class="telemetry-value" id="telemetry-head-ros">--</span>
+            </div>
+          </div>
+          <!-- Telemetry Sparkline -->
+          <svg class="sparkline" id="telemetry-sparkline" viewBox="0 0 200 40" preserveAspectRatio="none">
+            <polyline id="sparkline-burned" fill="none" stroke="var(--accent)" stroke-width="1.5" points=""/>
+            <polyline id="sparkline-containment" fill="none" stroke="var(--success)" stroke-width="1.5" points=""/>
+          </svg>
+          <div class="sparkline-legend">
+            <span class="legend-item"><span class="legend-color" style="background:var(--accent)"></span>Burned Area</span>
+            <span class="legend-item"><span class="legend-color" style="background:var(--success)"></span>Containment</span>
+          </div>
+        </section>
+
+      </aside>
+
+      <!-- ---------- CENTER: Map + Charts ---------- -->
+      <section class="center">
+
+        <!-- Map Toolbar -->
+        <div class="map-toolbar">
+          <div class="map-toolbar-left">
+            <span class="toolbar-label">Fire Map</span>
+            <span class="toolbar-mode" id="toolbar-mode">Select mode: Ignite</span>
+          </div>
+          <div class="map-toolbar-right">
+            <button class="btn btn-sm btn-secondary" id="btn-toggle-plume" title="Toggle smoke plume overlay">Plume</button>
+            <button class="btn btn-sm btn-secondary" id="btn-toggle-zones" title="Toggle vulnerable zones">Zones</button>
+            <button class="btn btn-sm btn-secondary" id="btn-toggle-routes" title="Toggle evacuation routes">Routes</button>
+            <button class="btn btn-sm btn-secondary" id="btn-toggle-grid" title="Toggle grid lines">Grid</button>
+          </div>
+        </div>
+
+        <!-- Canvas Map -->
+        <div class="map-container">
+          <canvas id="fire-canvas" width="900" height="600"></canvas>
+          <div class="map-legend" id="map-legend">
+            <div class="legend-row">
+              <span class="legend-swatch" style="background:#1a3a1a"></span>
+              <span>Unburned Fuel</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-swatch" style="background:#ff4d00"></span>
+              <span>Active Fire</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-swatch" style="background:#3a1a0a"></span>
+              <span>Burned Area</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-swatch" style="background:#888"></span>
+              <span>Firebreak</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-swatch" style="background:#cc3333"></span>
+              <span>Retardant</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-swatch" style="background:linear-gradient(90deg,#00e400,#ff0000)"></span>
+              <span>PM2.5 AQI</span>
+            </div>
+          </div>
+          <div class="map-coords" id="map-coords">--, --</div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="charts-row">
+
+          <!-- AQI Chart -->
+          <div class="chart-panel">
+            <h3 class="chart-title">Downwind PM2.5 / AQI Profile</h3>
+            <svg id="aqi-chart" viewBox="0 0 400 200" class="chart">
+              <!-- Populated by JS -->
+            </svg>
+          </div>
+
+          <!-- Intensity Chart -->
+          <div class="chart-panel">
+            <h3 class="chart-title">Fireline Intensity & Flame Length</h3>
+            <svg id="intensity-chart" viewBox="0 0 400 200" class="chart">
+              <!-- Populated by JS -->
+            </svg>
+          </div>
+
+        </div>
+
+        <!-- Guided Demo Panel -->
+        <div class="demo-panel" id="demo-panel">
+          <div class="demo-header">
+            <h3 class="demo-title">Guided Judge Demo</h3>
+            <span class="demo-step-indicator" id="demo-step-indicator">Step 1 of 6</span>
+          </div>
+          <div class="demo-content">
+            <div class="demo-step-title" id="demo-step-title">Load Scenario</div>
+            <p class="demo-step-desc" id="demo-step-desc">Select a scenario and click Begin Demo.</p>
+            <p class="demo-narration" id="demo-narration"></p>
+          </div>
+          <div class="demo-controls">
+            <button class="btn btn-secondary" id="btn-demo-prev" disabled>Previous</button>
+            <button class="btn btn-primary" id="btn-demo-next">Begin Demo</button>
+            <button class="btn btn-secondary" id="btn-demo-exit" style="display:none">Exit Demo</button>
+          </div>
+          <div class="demo-progress">
+            <div class="demo-progress-bar" id="demo-progress-bar" style="width:0%"></div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ---------- RIGHT SIDEBAR: Risk & Evacuation ---------- -->
+      <aside class="sidebar sidebar-right">
+
+        <!-- Evacuation Priority Zones -->
+        <section class="panel">
+          <h2 class="panel-title">Evacuation Priority</h2>
+          <p class="panel-subtitle">Multi-feature risk classifier with explainable weights</p>
+          <div class="zone-list" id="zone-list">
+            <p class="empty-state">Run a scenario to see evacuation priorities.</p>
+          </div>
+        </section>
+
+        <!-- Risk Feature Weights -->
+        <section class="panel">
+          <h2 class="panel-title">Risk Model Weights</h2>
+          <div class="weights-list" id="weights-list">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+        <!-- Evacuation Routes -->
+        <section class="panel">
+          <h2 class="panel-title">Evacuation Routes</h2>
+          <div id="route-list">
+            <p class="empty-state">Compute routes after running simulation.</p>
+          </div>
+          <button class="btn btn-secondary btn-full" id="btn-compute-routes" style="margin-top:8px">Compute Safe Routes</button>
+        </section>
+
+        <!-- Export -->
+        <section class="panel">
+          <h2 class="panel-title">Export Situation Report</h2>
+          <div class="export-grid">
+            <button class="btn btn-secondary btn-export" id="btn-export-geojson" title="Export fire perimeter as GeoJSON">
+              <span class="export-icon">{ }</span>
+              <span>GeoJSON</span>
+            </button>
+            <button class="btn btn-secondary btn-export" id="btn-export-csv" title="Export telemetry as CSV">
+              <span class="export-icon">CSV</span>
+              <span>CSV Data</span>
+            </button>
+            <button class="btn btn-secondary btn-export" id="btn-export-json" title="Export full situation report as JSON">
+              <span class="export-icon">JSON</span>
+              <span>Full Report</span>
+            </button>
+            <button class="btn btn-secondary btn-export" id="btn-export-zones" title="Export zone risk scores as CSV">
+              <span class="export-icon">!</span>
+              <span>Risk CSV</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- AQI Reference -->
+        <section class="panel">
+          <h2 class="panel-title">AQI Reference</h2>
+          <div class="aqi-reference" id="aqi-reference">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+      </aside>
+
+    </main>
+
+    <!-- ==================== FOOTER ==================== -->
+    <footer class="footer">
+      <div class="footer-left">
+        <span>EmberWatch v1.0.0</span>
+        <span class="footer-divider">|</span>
+        <span>Deterministic Rothermel Fire Physics</span>
+        <span class="footer-divider">|</span>
+        <span>Zero Backend / Offline First</span>
+      </div>
+      <div class="footer-right">
+        <span class="footer-disclaimer">For planning and education only. Always follow official evacuation orders.</span>
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
