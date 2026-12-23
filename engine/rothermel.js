@@ -155,11 +155,16 @@ function optimalPackingRatio(sigma) {
 }
 
 /**
- * Mineral damping coefficient: eta_M = 0.4174 * sigma^(-0.117)
- * (Rothermel empirical fit for wildland fuels)
+ * Mineral damping coefficient (Rothermel 1972):
+ * eta_s = min(1.0, 0.174 * S_e^(-0.19))
+ * where S_e is the effective (silica-free) mineral content, typically 0.01
+ * for wildland fuels, giving eta_s ~ 0.4174. Note this depends on mineral
+ * content ONLY, not on the fuel surface-area-to-volume ratio.
  */
-function mineralDamping(sigma) {
-  return 0.4174 * Math.pow(sigma, -0.117);
+export const EFFECTIVE_MINERAL_CONTENT = 0.01;
+
+function mineralDamping() {
+  return Math.min(1.0, 0.174 * Math.pow(EFFECTIVE_MINERAL_CONTENT, -0.19));
 }
 
 /**
@@ -287,7 +292,7 @@ export function computeFireBehavior(params) {
   const rhoB = fuelBedBulkDensity(fm);
 
   // --- Damping coefficients ---
-  const etaMineral = mineralDamping(sigma);
+  const etaMineral = mineralDamping();
   const etaMoisture = moistureDamping(moisture, fm.moistureOfExtinction);
   const etaM = etaMineral * etaMoisture;
 

@@ -717,3 +717,42 @@ describe('Intermediate Coefficients', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Mineral Damping (regression: standard Rothermel 1972 eta_s)
+// ---------------------------------------------------------------------------
+
+describe('Mineral Damping Coefficient', () => {
+  test('uses standard Rothermel eta_s = min(1, 0.174 * S_e^-0.19) with S_e = 0.01', () => {
+    const fb = computeFireBehavior({
+      fuelModelId: 'CHAPARRAL_BRUSH',
+      windSpeedMph: 10,
+      deadFuelMoisture: 0.08,
+    });
+    const expected = Math.min(1.0, 0.174 * Math.pow(0.01, -0.19));
+    assert.ok(Math.abs(fb.mineralDamping - expected) < 1e-9,
+      `mineral damping ${fb.mineralDamping} should equal ${expected}`);
+    assert.ok(Math.abs(fb.mineralDamping - 0.4174) < 0.001,
+      `mineral damping should be ~0.4174 for S_e = 0.01, got ${fb.mineralDamping}`);
+  });
+
+  test('mineral damping is identical across fuel models (depends on mineral content, not sigma)', () => {
+    const base = { windSpeedMph: 10, deadFuelMoisture: 0.08 };
+    const values = Object.keys(FUEL_MODELS).map(id =>
+      computeFireBehavior({ ...base, fuelModelId: id }).mineralDamping
+    );
+    for (const v of values) {
+      assert.equal(v, values[0], 'mineral damping must not vary with fuel sigma');
+    }
+  });
+
+  test('mineral damping is clamped to at most 1.0', () => {
+    const fb = computeFireBehavior({
+      fuelModelId: 'SHORT_GRASS',
+      windSpeedMph: 10,
+      deadFuelMoisture: 0.08,
+    });
+    assert.ok(fb.mineralDamping <= 1.0);
+    assert.ok(fb.mineralDamping > 0);
+  });
+});

@@ -31,6 +31,16 @@ export const SCENARIOS = {
     // Grid configuration
     grid: { width: 60, height: 40, cellSizeM: 30 },
 
+    // Geographic origin for GeoJSON export (San Gabriel Mountains, CA)
+    origin: { lat: 34.05, lon: -118.25 },
+
+    // Discrete road exit nodes (real egress points, not arbitrary map edges)
+    roadExits: [
+      { id: 'fairgrounds', x: 2, y: 38, name: 'Fairgrounds Evacuation Center' },
+      { id: 'north-school', x: 5, y: 2, name: 'North High School Shelter' },
+      { id: 'canyon-road', x: 25, y: 39, name: 'Canyon Ridge Drive Exit' },
+    ],
+
     // Fire behavior parameters
     fire: {
       fuelModelId: 'CHAPARRAL_BRUSH',
@@ -73,7 +83,7 @@ export const SCENARIOS = {
       { type: 'SCHOOL', x: 15, y: 30, name: 'Oak View Elementary', populationDensity: 0.7 },
       { type: 'HOSPITAL', x: 8, y: 25, name: 'Valley Medical Center', populationDensity: 0.5 },
       { type: 'SENIOR_CENTER', x: 20, y: 35, name: 'Golden Years Retirement', populationDensity: 0.6 },
-      { type: 'SINGLE_EXIT_ROAD', x: 25, y: 38, name: 'Canyon Ridge Drive', populationDensity: 0.8 },
+      { type: 'SINGLE_EXIT_ROAD', x: 25, y: 38, name: 'Canyon Ridge Drive', populationDensity: 0.8, exitIds: ['canyon-road'] },
       { type: 'RESIDENTIAL', x: 12, y: 32, name: 'Sunset Hills Neighborhood', populationDensity: 0.9 },
     ],
 
@@ -85,7 +95,7 @@ export const SCENARIOS = {
 
     // Guided demo narration
     demoNarrative: [
-      'Santa Ana winds are pushing a chaparral fire toward foothill communities at over 80 meters per minute.',
+      'Santa Ana winds are pushing a chaparral fire toward foothill communities at over 150 meters per minute.',
       'Watch how the Rothermel model captures the extreme wind-driven spread rate with 4% fuel moisture.',
       'The smoke plume carries PM2.5 deep into populated areas downwind of the fire front.',
       'Oak View Elementary and the Canyon Ridge single-exit neighborhood face immediate evacuation priority.',
@@ -111,6 +121,16 @@ export const SCENARIOS = {
       'automaton captures grassfire spread dynamics.',
 
     grid: { width: 60, height: 40, cellSizeM: 30 },
+
+    // Geographic origin for GeoJSON export (Bastrop County, TX)
+    origin: { lat: 30.55, lon: -97.85 },
+
+    // Discrete road exit nodes
+    roadExits: [
+      { id: 'community-center', x: 2, y: 2, name: 'Community Center Shelter' },
+      { id: 'east-fire-station', x: 57, y: 2, name: 'East Side Fire Station' },
+      { id: 'county-road-142', x: 40, y: 1, name: 'County Road 142 Exit' },
+    ],
 
     fire: {
       fuelModelId: 'SHORT_GRASS',
@@ -147,7 +167,7 @@ export const SCENARIOS = {
     zones: [
       { type: 'SCHOOL', x: 20, y: 10, name: 'Hill Country Charter School', populationDensity: 0.6 },
       { type: 'RESIDENTIAL', x: 35, y: 8, name: 'Pecan Grove Ranch Homes', populationDensity: 0.7 },
-      { type: 'SINGLE_EXIT_ROAD', x: 40, y: 12, name: 'County Road 142', populationDensity: 0.5 },
+      { type: 'SINGLE_EXIT_ROAD', x: 40, y: 12, name: 'County Road 142', populationDensity: 0.5, exitIds: ['county-road-142'] },
       { type: 'COMMERCIAL', x: 25, y: 5, name: 'Highway 71 Business District', populationDensity: 0.4 },
     ],
 
@@ -158,7 +178,7 @@ export const SCENARIOS = {
 
     demoNarrative: [
       'A dry cold front pushes a grassfire north across cured Hill Country rangeland.',
-      'Short grass fuels produce spread rates over 60 m/min despite lower flame lengths.',
+      'Short grass fuels produce spread rates of roughly 78 m/min despite lower flame lengths.',
       'The highway at the middle of the map acts as a partial firebreak, slowing but not stopping spread.',
       'Hill Country Charter School sits directly in the path of the fire front.',
       'Evacuation routes north are compromised by smoke; the router finds the eastern corridor.',
@@ -184,12 +204,22 @@ export const SCENARIOS = {
 
     grid: { width: 60, height: 40, cellSizeM: 30 },
 
+    // Geographic origin for GeoJSON export (Oregon Cascades)
+    origin: { lat: 45.35, lon: -122.65 },
+
+    // Discrete road exit nodes
+    roadExits: [
+      { id: 'county-fairgrounds', x: 57, y: 38, name: 'County Fairgrounds' },
+      { id: 'west-ranger', x: 2, y: 2, name: 'West Ridge Ranger Station' },
+      { id: 'valley-road', x: 59, y: 20, name: 'Valley Road Exit' },
+    ],
+
     fire: {
       fuelModelId: 'TIMBER_LITTER',
       windSpeedMph: 15,
-      windDirectionDeg: 270, // From west (onshore flow)
+      windDirectionDeg: 270, // From west (onshore flow), blowing east
       slopeDeg: 35,
-      slopeAspectDeg: 90, // East-facing slope (fire spreads uphill to the east)
+      slopeAspectDeg: 270, // West-facing ridge flank: downhill west, uphill EAST, aligned with wind-driven spread
       deadFuelMoisture: 0.10,
       tickMinutes: 2,
     },
@@ -229,8 +259,8 @@ export const SCENARIOS = {
     ],
 
     demoNarrative: [
-      'A dry lightning storm ignites timber litter on a steep east-facing slope in the Cascades.',
-      'Topographic slope drives the fire uphill at accelerating rates, independent of wind.',
+      'A dry lightning storm ignites timber litter on a steep ridge slope in the Cascades.',
+      'Topographic slope drives the fire uphill at accelerating rates, aligned with the wind-driven spread.',
       'Stable atmospheric conditions trap smoke in the river valley below.',
       'Riverbend Valley Homes face increasing PM2.5 concentrations as the plume settles.',
       'The ridge road firebreak slows spread, buying time for valley evacuations.',
@@ -255,6 +285,16 @@ export const SCENARIOS = {
       'creative safe corridors through partially compromised road networks.',
 
     grid: { width: 60, height: 40, cellSizeM: 30 },
+
+    // Geographic origin for GeoJSON export (Marshall, CO area)
+    origin: { lat: 39.95, lon: -105.25 },
+
+    // Discrete road exit nodes: the suburb has only two egress roads,
+    // and the Summit Drive neighborhood is served by exactly one of them.
+    roadExits: [
+      { id: 'summit-drive', x: 58, y: 2, name: 'Summit Drive Exit' },
+      { id: 'south-park', x: 2, y: 38, name: 'South Community Park Exit' },
+    ],
 
     fire: {
       fuelModelId: 'CHAPARRAL_BRUSH',
@@ -289,7 +329,7 @@ export const SCENARIOS = {
     ],
 
     zones: [
-      { type: 'SINGLE_EXIT_ROAD', x: 40, y: 30, name: 'Summit Drive (Single Exit)', populationDensity: 0.95 },
+      { type: 'SINGLE_EXIT_ROAD', x: 40, y: 30, name: 'Summit Drive (Single Exit)', populationDensity: 0.95, exitIds: ['summit-drive'] },
       { type: 'SCHOOL', x: 35, y: 25, name: 'Foothills Elementary', populationDensity: 0.8 },
       { type: 'RESIDENTIAL', x: 45, y: 35, name: 'Summit Ridge Neighborhood', populationDensity: 0.9 },
       { type: 'RESIDENTIAL', x: 30, y: 35, name: 'Meadow View Estates', populationDensity: 0.7 },
@@ -336,6 +376,24 @@ export function listScenarioIds() {
  */
 export function listScenarios() {
   return Object.values(SCENARIOS);
+}
+
+/**
+ * Get the discrete road exit nodes serving a zone.
+ * Zones with an exitIds array are served only by those named exits
+ * (e.g. a single-exit canyon neighborhood); all other zones can use
+ * every exit defined in the scenario.
+ *
+ * @param {Object} scenario - Scenario definition
+ * @param {Object} zone - Zone definition (may have exitIds)
+ * @returns {Array<{id: string, x: number, y: number, name: string}>}
+ */
+export function getZoneExits(scenario, zone) {
+  const exits = scenario.roadExits || [];
+  if (zone && Array.isArray(zone.exitIds) && zone.exitIds.length > 0) {
+    return exits.filter(e => zone.exitIds.includes(e.id));
+  }
+  return exits;
 }
 
 /**

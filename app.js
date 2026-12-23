@@ -44,7 +44,16 @@ import {
   listScenarios,
   applyScenario,
   getGuidedDemoSteps,
+  getZoneExits,
 } from './engine/scenarios.js';
+
+import {
+  getDefaultModel,
+  MODEL_CARD,
+  PRIORITY_CLASSES,
+  FEATURE_NAMES,
+  FEATURE_LABELS,
+} from './engine/ml-model.js';
 
 import {
   exportFirePerimeterGeoJSON,
@@ -130,6 +139,7 @@ function init() {
 
   loadTheme();
   buildWeightsList();
+  buildMLPanel();
   buildAQIReference();
   bindEvents();
   loadScenario(state.scenarioId);
@@ -244,6 +254,7 @@ function loadScenario(scenarioId) {
 
   // Clear routes
   state.routes = [];
+  state.selectedZone = null;
   updateRouteList();
 
   resizeCanvas();
@@ -377,9 +388,12 @@ function computeZoneRisks() {
     const plumeCell = state.plume?.[z.y]?.[z.x];
     const aqi = plumeCell?.aqi || 50;
 
-    // Count safe routes (simplified: check edge connectivity)
+    // Count safe routes to the zone's discrete road exit nodes.
+    // Smoke above AQI 150 blocks a route (unified threshold across app and docs).
+    const exits = getZoneExits(state.scenario, z);
     const routeInfo = findEvacuationRoutes(state.grid, state.plume, { x: z.x, y: z.y }, {
-      maxSafeAQI: 200,
+      maxSafeAQI: 150,
+      exits,
     });
 
     return {
@@ -399,6 +413,7 @@ function computeZoneRisks() {
 
   state.zones = rankZonesByRisk(zones);
   updateZoneList();
+  updateMLPanel();
 }
 
 // ---------------------------------------------------------------------------
@@ -477,7 +492,7 @@ function updateZoneList() {
         <div class="zone-feature-bar">
           <div class="zone-feature-bar-fill" style="width:${f.value * 100}%"></div>
         </div>
-        <span class="zone-feature-value">${(f.value * f.weight * 100).toFixed(0)}</span>
+        <span class="zone-feature-value">${(f.contribution * 100).toFixed(1)}</span>
       </div>
     `).join('');
 
@@ -503,6 +518,7 @@ function updateZoneList() {
       card.classList.toggle('expanded');
       const idx = parseInt(card.dataset.zoneIdx);
       state.selectedZone = state.zones[idx];
+      updateMLPanel();
       render();
     });
   });
@@ -544,7 +560,7 @@ function buildWeightsList() {
     <div class="weight-item">
       <div class="weight-header">
         <span class="weight-label">${w.label}</span>
-        <span class="weight-value">${(w.weight * 100).toFixed(0)}%</span>
+        <span class="weight-value">${(w.weight * 100).toFixed(1)}%</span>
       </div>
       <div class="weight-bar">
         <div class="weight-bar-fill" style="width:${(w.weight / maxWeight) * 100}%"></div>
@@ -552,6 +568,91 @@ function buildWeightsList() {
       <span class="weight-desc">${w.description}</span>
     </div>
   `).join('');
+}
+
+// ---------------------------------------------------------------------------
+// Evacuation Urgency ML Model Panel
+// ---------------------------------------------------------------------------
+
+function buildMLPanel() {
+  const model = getDefaultModel();
+  const metrics = model.metrics;
+
+  // Held-out metrics
+  const metricsEl = $('ml-model-metrics');
+  if (metricsEl) {
+    metricsEl.innerHTML = `
+      <div class="telemetry-grid">
+        <div class="telemetry-item">
+          <span class="telemetry-label">Held-out Accuracy</span>
+          <span class="telemetry-value">${(metrics.accuracy * 100).toFixed(1)}%</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="telemetry-label">Held-out Macro F1</span>
+          <span class="telemetry-value">${(metrics.macroF1 * 100).toFixed(1)}%</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="telemetry-label">Train / Test</span>
+          <span class="telemetry-value">${model.trainSize} / ${model.testSize}</span>
+        </div>
+      </div>
+      <p class="panel-subtitle" style="margin-top:6px">${MODEL_CARD.type}. ${MODEL_CARD.training}.</p>
+    `;
+  }
+
+  // Learned feature importances
+  const impEl = $('ml-importances');
+  if (impEl) {
+    const maxImp = Math.max(...Object.values(model.importances));
+    impEl.innerHTML = FEATURE_NAMES.map(name => `
+      <div class="weight-item">
+        <div class="weight-header">
+          <span class="weight-label">${FEATURE_LABELS[name]}</span>
+          <span class="weight-value">${(model.importances[name] * 100).toFixed(1)}%</span>
+        </div>
+        <div class="weight-bar">
+          <div class="weight-bar-fill" style="width:${(model.importances[name] / maxImp) * 100}%"></div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // Synthetic-data limits
+  const limitsEl = $('ml-limits');
+  if (limitsEl) {
+    limitsEl.innerHTML = `<ul class="ml-limits-list">${MODEL_CARD.limitations.map(l => `<li>${l}</li>`).join('')}</ul>`;
+  }
+}
+
+function updateMLPanel() {
+  const container = $('ml-probabilities');
+  if (!container) return;
+
+  const zone = state.selectedZone || state.zones[0];
+  if (!zone || !zone.risk || !zone.risk.probabilities) {
+    container.innerHTML = '<p class="empty-state">Run a scenario to see live model probabilities.</p>';
+    return;
+  }
+
+  const probs = zone.risk.probabilities;
+  const rows = PRIORITY_CLASSES.map(cls => {
+    const p = probs[cls] || 0;
+    const isPredicted = cls === zone.risk.predictedClass;
+    return `
+      <div class="zone-feature-row">
+        <span style="min-width:80px">${cls}${isPredicted ? ' *' : ''}</span>
+        <div class="zone-feature-bar">
+          <div class="zone-feature-bar-fill" style="width:${p * 100}%"></div>
+        </div>
+        <span class="zone-feature-value">${(p * 100).toFixed(1)}%</span>
+      </div>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <p class="panel-subtitle">Live probabilities for: ${zone.name} (* = predicted class)</p>
+    ${rows}
+  `;
 }
 
 function buildAQIReference() {
@@ -609,25 +710,7 @@ function render() {
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim();
   ctx.fillRect(0, 0, W, H);
 
-  // Draw plume overlay (under fire cells)
-  if (state.showPlume && state.plume) {
-    for (let y = 0; y < grid.height; y++) {
-      for (let x = 0; x < grid.width; x++) {
-        const cell = state.plume[y]?.[x];
-        if (!cell || cell.aqi <= 50) continue;
-        const alpha = Math.min(0.5, (cell.aqi / 300) * 0.5);
-        ctx.fillStyle = hexToRgba(aqiColor(cell.aqi), alpha);
-        ctx.fillRect(
-          offsetX + x * cellSize,
-          offsetY + y * cellSize,
-          cellSize,
-          cellSize
-        );
-      }
-    }
-  }
-
-  // Draw terrain cells
+  // Draw terrain cells FIRST so the smoke plume can overlay them
   for (let y = 0; y < grid.height; y++) {
     for (let x = 0; x < grid.width; x++) {
       const state_val = grid.getState(x, y);
@@ -675,6 +758,25 @@ function render() {
 
       ctx.fillStyle = color;
       ctx.fillRect(px, py, cellSize, cellSize);
+    }
+  }
+
+  // Draw smoke plume AFTER terrain with semi-transparent compositing so the
+  // Plume layer toggle visibly overlays smoke on the map
+  if (state.showPlume && state.plume) {
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const cell = state.plume[y]?.[x];
+        if (!cell || cell.aqi <= 50) continue;
+        const alpha = Math.min(0.55, (cell.aqi / 300) * 0.55);
+        ctx.fillStyle = hexToRgba(aqiColor(cell.aqi), alpha);
+        ctx.fillRect(
+          offsetX + x * cellSize,
+          offsetY + y * cellSize,
+          cellSize,
+          cellSize
+        );
+      }
     }
   }
 
@@ -866,7 +968,8 @@ function renderAQIChart() {
   const maxDist = Math.max(state.grid.width, state.grid.height);
   for (let d = 0; d < maxDist; d++) {
     const gx = Math.round(sx + windUx * d);
-    const gy = Math.round(sy + windUy * d);
+    // Grid Y increases southward (up = North = -dy), matching engine/plume.js
+    const gy = Math.round(sy - windUy * d);
     if (gx < 0 || gx >= state.grid.width || gy < 0 || gy >= state.grid.height) break;
     const cell = state.plume[gy]?.[gx];
     if (cell) {
@@ -1037,6 +1140,8 @@ function stepSimulation() {
     fuelModelId: $('fuel-model').value,
     windSpeedMph: parseFloat($('wind-speed').value),
     windDirectionDeg: parseFloat($('wind-direction').value),
+    slopeDeg: parseFloat($('slope').value),
+    slopeAspectDeg: state.scenario?.fire?.slopeAspectDeg || 180,
     deadFuelMoisture: parseFloat($('fuel-moisture').value) / 100,
     tickMinutes: state.scenario?.fire?.tickMinutes || 1,
     random: state.prng,
@@ -1188,11 +1293,12 @@ function computeRoutes() {
   const topZones = state.zones.slice(0, 3);
 
   for (const zone of topZones) {
+    const exits = getZoneExits(state.scenario, zone);
     const routeInfo = findEvacuationRoutes(
       state.grid,
       state.plume,
       { x: zone.x, y: zone.y },
-      { maxSafeAQI: 200 }
+      { maxSafeAQI: 150, exits }
     );
 
     if (routeInfo.bestRoute) {
@@ -1223,7 +1329,7 @@ function computeRoutes() {
           state.plume,
           { x: nearestZone.x, y: nearestZone.y },
           { x: shelter.x, y: shelter.y },
-          { maxSafeAQI: 200 }
+          { maxSafeAQI: 150 }
         );
         if (result.found) {
           state.routes.push({
@@ -1343,9 +1449,52 @@ function doExportGeoJSON() {
   if (!state.grid) return;
   const geojson = exportFirePerimeterGeoJSON(state.grid, {
     scenarioName: state.scenario?.name || 'EmberWatch',
+    origin: state.scenario?.origin,
   });
   downloadFile(JSON.stringify(geojson, null, 2), 'emberwatch-fire-perimeter.geojson', 'application/geo+json');
   toast('GeoJSON fire perimeter exported', 'success');
+}
+
+function doExportPlumeGeoJSON() {
+  if (!state.plume) {
+    toast('No plume data to export', 'warning');
+    return;
+  }
+  const geojson = exportPlumeGeoJSON(state.plume, {
+    scenarioName: state.scenario?.name || 'Smoke Plume',
+    origin: state.scenario?.origin,
+    cellSizeM: state.grid?.cellSizeM || 30,
+  });
+  downloadFile(JSON.stringify(geojson, null, 2), 'emberwatch-smoke-plume.geojson', 'application/geo+json');
+  toast('GeoJSON smoke plume exported', 'success');
+}
+
+function doExportZonesGeoJSON() {
+  if (state.zones.length === 0) {
+    toast('No zone data to export', 'warning');
+    return;
+  }
+  const geojson = exportZonesGeoJSON(state.zones, {
+    scenarioName: state.scenario?.name || 'Vulnerable Zones',
+    origin: state.scenario?.origin,
+    cellSizeM: state.grid?.cellSizeM || 30,
+  });
+  downloadFile(JSON.stringify(geojson, null, 2), 'emberwatch-zones.geojson', 'application/geo+json');
+  toast('GeoJSON vulnerable zones exported', 'success');
+}
+
+function doExportRoutesGeoJSON() {
+  if (state.routes.length === 0) {
+    toast('Compute evacuation routes first', 'warning');
+    return;
+  }
+  const geojson = exportRoutesGeoJSON(state.routes, {
+    scenarioName: state.scenario?.name || 'Evacuation Routes',
+    origin: state.scenario?.origin,
+    cellSizeM: state.grid?.cellSizeM || 30,
+  });
+  downloadFile(JSON.stringify(geojson, null, 2), 'emberwatch-routes.geojson', 'application/geo+json');
+  toast('GeoJSON evacuation routes exported', 'success');
 }
 
 function doExportCSV() {
@@ -1511,6 +1660,9 @@ function bindEvents() {
 
   // Export
   $('btn-export-geojson').addEventListener('click', doExportGeoJSON);
+  $('btn-export-plume').addEventListener('click', doExportPlumeGeoJSON);
+  $('btn-export-zones-geojson').addEventListener('click', doExportZonesGeoJSON);
+  $('btn-export-routes').addEventListener('click', doExportRoutesGeoJSON);
   $('btn-export-csv').addEventListener('click', doExportCSV);
   $('btn-export-json').addEventListener('click', doExportJSON);
   $('btn-export-zones').addEventListener('click', doExportZoneCSV);

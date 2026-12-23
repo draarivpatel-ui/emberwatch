@@ -302,15 +302,31 @@
         <!-- Evacuation Priority Zones -->
         <section class="panel">
           <h2 class="panel-title">Evacuation Priority</h2>
-          <p class="panel-subtitle">Multi-feature risk classifier with explainable weights</p>
+          <p class="panel-subtitle">On-device trained ML urgency classifier with explainable attribution</p>
           <div class="zone-list" id="zone-list">
             <p class="empty-state">Run a scenario to see evacuation priorities.</p>
           </div>
         </section>
 
+        <!-- Evacuation Urgency ML Model -->
+        <section class="panel">
+          <h2 class="panel-title">Evacuation Urgency ML Model</h2>
+          <p class="panel-subtitle">Trained on-device at load time on a labeled synthetic dataset (70/30 split)</p>
+          <div id="ml-model-metrics"></div>
+          <h3 class="panel-subtitle" style="margin-top:10px">Learned Feature Importances</h3>
+          <div class="weights-list" id="ml-importances"></div>
+          <h3 class="panel-subtitle" style="margin-top:10px">Live Class Probabilities</h3>
+          <div id="ml-probabilities">
+            <p class="empty-state">Run a scenario to see live model probabilities.</p>
+          </div>
+          <h3 class="panel-subtitle" style="margin-top:10px">Synthetic-Data Limits</h3>
+          <div id="ml-limits"></div>
+        </section>
+
         <!-- Risk Feature Weights -->
         <section class="panel">
           <h2 class="panel-title">Risk Model Weights</h2>
+          <p class="panel-subtitle">Learned importances from the trained model (not hand-set)</p>
           <div class="weights-list" id="weights-list">
             <!-- Populated by JS -->
           </div>
@@ -331,7 +347,19 @@
           <div class="export-grid">
             <button class="btn btn-secondary btn-export" id="btn-export-geojson" title="Export fire perimeter as GeoJSON">
               <span class="export-icon">{ }</span>
-              <span>GeoJSON</span>
+              <span>Fire GeoJSON</span>
+            </button>
+            <button class="btn btn-secondary btn-export" id="btn-export-plume" title="Export smoke plume AQI zones as GeoJSON">
+              <span class="export-icon">{ }</span>
+              <span>Plume GeoJSON</span>
+            </button>
+            <button class="btn btn-secondary btn-export" id="btn-export-zones-geojson" title="Export vulnerable zones with risk scores as GeoJSON">
+              <span class="export-icon">{ }</span>
+              <span>Zones GeoJSON</span>
+            </button>
+            <button class="btn btn-secondary btn-export" id="btn-export-routes" title="Export evacuation routes as GeoJSON">
+              <span class="export-icon">{ }</span>
+              <span>Routes GeoJSON</span>
             </button>
             <button class="btn btn-secondary btn-export" id="btn-export-csv" title="Export telemetry as CSV">
               <span class="export-icon">CSV</span>

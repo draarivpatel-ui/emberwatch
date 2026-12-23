@@ -7,12 +7,15 @@
 /**
  * Convert grid coordinates to approximate lon/lat.
  * Uses a simple linear mapping centered on a reference point.
- * This is for demonstration/export purposes only.
+ * NORTH-UP SIGN CONVENTION (aligned with engine/cellular.js and
+ * engine/plume.js): grid X increases east (longitude increases), grid Y
+ * increases SOUTH (latitude DECREASES). This function is for
+ * demonstration/export purposes only.
  *
- * @param {number} gridX - Grid X coordinate
- * @param {number} gridY - Grid Y coordinate
+ * @param {number} gridX - Grid X coordinate (increases east)
+ * @param {number} gridY - Grid Y coordinate (increases south)
  * @param {number} cellSizeM - Meters per cell
- * @param {Object} origin - { lat, lon } reference point
+ * @param {Object} origin - { lat, lon } reference point (northwest corner of grid)
  * @returns {{ lat: number, lon: number }}
  */
 export function gridToLonLat(gridX, gridY, cellSizeM, origin = { lat: 34.0, lon: -118.0 }) {
@@ -24,8 +27,8 @@ export function gridToLonLat(gridX, gridY, cellSizeM, origin = { lat: 34.0, lon:
   const dLon = (gridX * cellSizeM) / metersPerDegLon;
 
   return {
-    lat: origin.lat + dLat,
-    lon: origin.lon + dLon,
+    lat: origin.lat - dLat, // grid Y increases southward: latitude decreases
+    lon: origin.lon + dLon, // grid X increases eastward: longitude increases
   };
 }
 

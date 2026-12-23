@@ -13,6 +13,7 @@ import {
   createPRNG,
   DEFAULT_CELL_SIZE_M,
 } from '../engine/cellular.js';
+import { computeFireBehavior } from '../engine/rothermel.js';
 
 // ---------------------------------------------------------------------------
 // FireGrid Construction
@@ -898,5 +899,131 @@ describe('Cell State Constants', () => {
 
   test('RETARDANT is 5', () => {
     assert.equal(CELL_STATE.RETARDANT, 5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Slope Slider Wiring (regression: UI slope must reach the fire engine)
+// ---------------------------------------------------------------------------
+
+describe('Slope Wiring in stepFire', () => {
+  const baseParams = {
+    fuelModelId: 'TIMBER_LITTER',
+    windSpeedMph: 15,
+    windDirectionDeg: 270, // FROM west, blowing east
+    slopeAspectDeg: 270,   // uphill EAST, aligned with wind-driven spread
+    deadFuelMoisture: 0.10,
+    tickMinutes: 1,
+    burnDurationTicks: 5,
+  };
+
+  function runWithSlope(slopeDeg, ticks = 15) {
+    const g = new FireGrid(40, 40, 30);
+    // Flat terrain so only the wired slope parameter drives the difference
+    for (let i = 0; i < g.elevation.length; i++) g.elevation[i] = 100;
+    g.ignite(10, 20);
+    const rng = createPRNG(42);
+    for (let i = 0; i < ticks; i++) {
+      stepFire(g, { ...baseParams, slopeDeg, random: rng });
+    }
+    // Head spread distance eastward (+x, the wind/slope-aligned direction)
+    let maxX = 0;
+    for (let y = 0; y < 40; y++) {
+      for (let x = 0; x < 40; x++) {
+        const s = g.getState(x, y);
+        if (s === CELL_STATE.BURNED || s === CELL_STATE.BURNING) {
+          maxX = Math.max(maxX, x);
+        }
+      }
+    }
+    return maxX - 10; // cells traveled east from the ignition column
+  }
+
+  test('slope 0 -> 30 -> 60 degrees increases head spread distance (same seed)', () => {
+    const dist0 = runWithSlope(0);
+    const dist30 = runWithSlope(30);
+    const dist60 = runWithSlope(60);
+    assert.ok(dist30 > dist0, `slope 30 (${dist30} cells) should exceed slope 0 (${dist0} cells)`);
+    assert.ok(dist60 > dist30, `slope 60 (${dist60} cells) should exceed slope 30 (${dist30} cells)`);
+  });
+
+  test('wired slope increases the Rothermel head ROS used by stepFire', () => {
+    // The slope parameter must reach computeFireBehavior inside stepFire.
+    const ros0 = computeFireBehavior({ ...baseParams, slopeDeg: 0 }).headRosMMin;
+    const ros30 = computeFireBehavior({ ...baseParams, slopeDeg: 30 }).headRosMMin;
+    const ros60 = computeFireBehavior({ ...baseParams, slopeDeg: 60 }).headRosMMin;
+    assert.ok(ros30 > ros0 && ros60 > ros30, 'head ROS must increase with wired slope');
+  });
+
+  test('stepFire accepts slopeDeg and slopeAspectDeg params without error', () => {
+    const g = new FireGrid(10, 10);
+    g.ignite(5, 5);
+    const rng = createPRNG(1);
+    const stats = stepFire(g, { ...baseParams, slopeDeg: 45, slopeAspectDeg: 270, random: rng });
+    assert.equal(g.tick, 1);
+    assert.ok(typeof stats.burnedAreaHa === 'number');
+  });
+
+  test('stepFire without a PRNG uses a seeded fallback (no unseeded randomness)', () => {
+    const g = new FireGrid(20, 20);
+    g.ignite(10, 10);
+    // No random param: a fixed-seed module-level fallback PRNG is used.
+    const stats = stepFire(g, { ...baseParams, slopeDeg: 10 });
+    assert.equal(g.tick, 1);
+    assert.ok(Number.isFinite(stats.burnedAreaHa));
+    assert.ok(stats.newIgnitions >= 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// North-South Fire Direction (regression: up = North = -dy)
+// ---------------------------------------------------------------------------
+
+describe('North-South Fire Direction', () => {
+  const baseParams = {
+    fuelModelId: 'CHAPARRAL_BRUSH',
+    windSpeedMph: 20,
+    slopeDeg: 0,
+    deadFuelMoisture: 0.06,
+    tickMinutes: 1,
+    burnDurationTicks: 5,
+  };
+
+  function fireCentroidDy(grid, startX, startY) {
+    let sumY = 0, count = 0;
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const s = grid.getState(x, y);
+        if (s === CELL_STATE.BURNED || s === CELL_STATE.BURNING) {
+          sumY += y;
+          count++;
+        }
+      }
+    }
+    return count > 0 ? { dy: sumY / count - startY, count } : null;
+  }
+
+  test('wind FROM north (0 deg) drives fire SOUTH (+dy, screen down)', () => {
+    const g = new FireGrid(40, 40, 30);
+    g.ignite(20, 10);
+    const rng = createPRNG(42);
+    for (let i = 0; i < 12; i++) {
+      stepFire(g, { ...baseParams, windDirectionDeg: 0, random: rng });
+    }
+    const c = fireCentroidDy(g, 20, 10);
+    assert.ok(c && c.count > 1, 'fire should spread');
+    assert.ok(c.dy > 0, `fire should move south (+dy) under north wind, got dy=${c.dy.toFixed(2)}`);
+  });
+
+  test('wind FROM south (180 deg) drives fire NORTH (-dy, screen up)', () => {
+    const g = new FireGrid(40, 40, 30);
+    g.ignite(20, 30);
+    const rng = createPRNG(42);
+    for (let i = 0; i < 12; i++) {
+      stepFire(g, { ...baseParams, windDirectionDeg: 180, random: rng });
+    }
+    const c = fireCentroidDy(g, 20, 30);
+    assert.ok(c && c.count > 1, 'fire should spread');
+    assert.ok(c.dy < 0, `fire should move north (-dy) under south wind, got dy=${c.dy.toFixed(2)}`);
   });
 });

@@ -643,3 +643,191 @@ describe('distanceToNearestFire', () => {
     assert.equal(dist, Infinity);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Discrete Road Exits (regression: route counts reflect real egress nodes)
+// ---------------------------------------------------------------------------
+
+describe('Discrete Road Exit Routing', () => {
+  test('findEvacuationRoutes with exits counts only reachable named exits', () => {
+    const grid = new FireGrid(20, 20);
+    const exits = [
+      { x: 0, y: 0, name: 'North Exit' },
+      { x: 19, y: 19, name: 'South Exit' },
+      { x: 19, y: 0, name: 'East Exit' },
+    ];
+    const result = findEvacuationRoutes(grid, null, { x: 10, y: 10 }, { exits });
+    assert.equal(result.viableRouteCount, 3);
+    assert.ok(result.bestRoute);
+    assert.ok(result.bestRoute.target.name, 'route target should carry the exit name');
+  });
+
+  test('a threatened exit reduces the viable route count', () => {
+    const grid = new FireGrid(20, 20);
+    const exits = [
+      { x: 0, y: 0, name: 'North Exit' },
+      { x: 19, y: 19, name: 'South Exit' },
+    ];
+    // Set the south exit cell on fire: route to it becomes impossible
+    grid.setState(19, 19, CELL_STATE.BURNING);
+    const result = findEvacuationRoutes(grid, null, { x: 10, y: 10 }, { exits });
+    assert.equal(result.viableRouteCount, 1);
+    assert.equal(result.bestRoute.target.name, 'North Exit');
+  });
+
+  test('single exit fully blocked gives zero viable routes', () => {
+    const grid = new FireGrid(20, 20);
+    const exits = [{ x: 19, y: 19, name: 'Only Exit' }];
+    grid.setState(19, 19, CELL_STATE.BURNING);
+    const result = findEvacuationRoutes(grid, null, { x: 10, y: 10 }, { exits });
+    assert.equal(result.viableRouteCount, 0);
+    assert.equal(result.bestRoute, null);
+  });
+
+  test('smoke above AQI 150 blocks the route to an exit (unified threshold)', () => {
+    const grid = new FireGrid(20, 20);
+    const plume = Array.from({ length: 20 }, () =>
+      Array.from({ length: 20 }, () => ({ aqi: 25, pm25UgM3: 5 }))
+    );
+    // Smoke wall across the middle with AQI above 150
+    for (let y = 0; y < 20; y++) {
+      plume[y][10] = { aqi: 200, pm25UgM3: 150 };
+    }
+    const exits = [{ x: 19, y: 10, name: 'East Exit' }];
+    const result = findEvacuationRoutes(grid, plume, { x: 5, y: 10 }, { exits, maxSafeAQI: 150 });
+    assert.equal(result.viableRouteCount, 0, 'AQI > 150 wall should block the only exit');
+  });
+
+  test('route-loss risk discriminates: 0 exits scores higher than 3 exits', () => {
+    const base = {
+      zoneType: 'SINGLE_EXIT_ROAD',
+      distanceToFireM: 1000,
+      aqi: 100,
+      populationDensity: 0.8,
+    };
+    const noExits = computeEvacuationRisk({ ...base, safeRouteCount: 0 });
+    const threeExits = computeEvacuationRisk({ ...base, safeRouteCount: 3 });
+    assert.ok(noExits.score > threeExits.score,
+      `0 exits (${noExits.score}) should score higher than 3 exits (${threeExits.score})`);
+    assert.equal(noExits.features.routeAvailability.value, 1.0);
+    assert.equal(threeExits.features.routeAvailability.value, 0.1);
+  });
+
+  test('single-exit canyon zone reaches IMMEDIATE when its sole exit is threatened', () => {
+    // Mirrors the WUI scenario narration: Summit Drive served by one exit.
+    const grid = new FireGrid(60, 40, 30);
+    const zone = { x: 40, y: 30 };
+    const exits = [{ x: 58, y: 2, name: 'Summit Drive Exit' }];
+
+    // Fire close to the zone
+    grid.setState(42, 32, CELL_STATE.BURNING);
+    const distFire = distanceToNearestFire(grid, zone.x, zone.y);
+
+    // Sole exit threatened: exit cell and its approaches are burning
+    grid.setState(58, 2, CELL_STATE.BURNING);
+    grid.setState(57, 2, CELL_STATE.BURNING);
+    grid.setState(58, 3, CELL_STATE.BURNING);
+
+    const routeInfo = findEvacuationRoutes(grid, null, zone, { exits, maxSafeAQI: 150 });
+    assert.equal(routeInfo.viableRouteCount, 0, 'sole exit threatened -> zero viable routes');
+
+    const risk = computeEvacuationRisk({
+      zoneType: 'SINGLE_EXIT_ROAD',
+      distanceToFireM: distFire,
+      aqi: 250,
+      safeRouteCount: routeInfo.viableRouteCount,
+      populationDensity: 0.95,
+    });
+    assert.equal(risk.priority, 'IMMEDIATE',
+      `single-exit zone with threatened exit should be IMMEDIATE, got ${risk.priority} (score ${risk.score})`);
+    assert.ok(risk.score >= 70);
+  });
+
+  test('same zone with a clear exit does not reach IMMEDIATE from route loss alone', () => {
+    const grid = new FireGrid(60, 40, 30);
+    const zone = { x: 40, y: 30 };
+    const exits = [{ x: 58, y: 2, name: 'Summit Drive Exit' }];
+    grid.setState(42, 32, CELL_STATE.BURNING);
+    const distFire = distanceToNearestFire(grid, zone.x, zone.y);
+
+    const routeInfo = findEvacuationRoutes(grid, null, zone, { exits, maxSafeAQI: 150 });
+    assert.equal(routeInfo.viableRouteCount, 1, 'clear exit should be reachable');
+
+    const risk = computeEvacuationRisk({
+      zoneType: 'SINGLE_EXIT_ROAD',
+      distanceToFireM: distFire,
+      aqi: 250,
+      safeRouteCount: routeInfo.viableRouteCount,
+      populationDensity: 0.95,
+    });
+    const blockedRisk = computeEvacuationRisk({
+      zoneType: 'SINGLE_EXIT_ROAD',
+      distanceToFireM: distFire,
+      aqi: 250,
+      safeRouteCount: 0,
+      populationDensity: 0.95,
+    });
+    assert.ok(blockedRisk.score > risk.score,
+      `threatened exit (${blockedRisk.score}) should score higher than clear exit (${risk.score})`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Trained ML Model Integration (regression: no hand-set weights)
+// ---------------------------------------------------------------------------
+
+describe('Trained ML Model Integration', () => {
+  test('risk result includes live model probabilities over 5 classes', () => {
+    const r = computeEvacuationRisk({
+      zoneType: 'SCHOOL',
+      distanceToFireM: 1000,
+      aqi: 100,
+      safeRouteCount: 1,
+      populationDensity: 0.7,
+    });
+    assert.ok(r.probabilities, 'should include probabilities');
+    const classes = ['LOW', 'MODERATE', 'ELEVATED', 'HIGH', 'IMMEDIATE'];
+    let sum = 0;
+    for (const cls of classes) {
+      assert.ok(typeof r.probabilities[cls] === 'number', `missing ${cls} probability`);
+      sum += r.probabilities[cls];
+    }
+    assert.ok(Math.abs(sum - 1) < 1e-6, `probabilities should sum to 1, got ${sum}`);
+    assert.ok(classes.includes(r.predictedClass));
+  });
+
+  test('risk result includes held-out model metrics', () => {
+    const r = computeEvacuationRisk({
+      zoneType: 'SCHOOL',
+      distanceToFireM: 1000,
+      aqi: 100,
+      safeRouteCount: 1,
+      populationDensity: 0.7,
+    });
+    assert.ok(r.modelMetrics);
+    assert.ok(r.modelMetrics.accuracy > 0 && r.modelMetrics.accuracy <= 1);
+    assert.ok(r.modelMetrics.macroF1 > 0 && r.modelMetrics.macroF1 <= 1);
+    assert.ok(r.modelMetrics.trainSize > r.modelMetrics.testSize, '70/30 split: train > test');
+  });
+
+  test('RISK_FEATURE_WEIGHTS are learned importances summing to 1', () => {
+    const sum = Object.values(RISK_FEATURE_WEIGHTS).reduce((s, f) => s + f.weight, 0);
+    assert.ok(Math.abs(sum - 1) < 1e-6, `learned importances should sum to 1, got ${sum}`);
+    for (const f of Object.values(RISK_FEATURE_WEIGHTS)) {
+      assert.ok(f.weight > 0, 'every learned importance should be positive');
+    }
+  });
+
+  test('feature contributions are normalized attribution summing to the score', () => {
+    const r = computeEvacuationRisk({
+      zoneType: 'HOSPITAL',
+      distanceToFireM: 500,
+      aqi: 200,
+      safeRouteCount: 0,
+      populationDensity: 0.9,
+    });
+    const sum = Object.values(r.features).reduce((s, f) => s + f.contribution, 0);
+    assert.ok(Math.abs(sum * 100 - r.score) < 0.01,
+      `attribution sum ${sum * 100} should equal score ${r.score}`);
+  });
+});

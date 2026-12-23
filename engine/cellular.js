@@ -258,6 +258,8 @@ function cellSlope(grid, x0, y0, x1, y1) {
  * @param {FireGrid} grid - The fire grid
  * @param {Object} params - Fire behavior parameters
  * @param {number} params.tickMinutes - Real minutes per simulation tick
+ * @param {number} params.slopeDeg - Terrain slope in degrees (0-60), wired from the UI slope slider
+ * @param {number} params.slopeAspectDeg - Direction the slope faces (downhill), 0-360
  * @param {Function} params.random - Deterministic PRNG function returning [0,1)
  * @returns {Object} Step statistics
  */
@@ -266,17 +268,24 @@ export function stepFire(grid, params) {
     fuelModelId = 'CHAPARRAL_BRUSH',
     windSpeedMph = 10,
     windDirectionDeg = 270,
+    slopeDeg = 0,
+    slopeAspectDeg = 180,
     deadFuelMoisture = 0.08,
     tickMinutes = 1,
-    random = Math.random,
+    random = null,
     burnDurationTicks = 5,
   } = params;
+
+  // Deterministic fallback PRNG (fixed seed) when no PRNG is supplied.
+  // Never uses unseeded randomness: all fire evolution must be reproducible.
+  const rand = random || getDefaultPRNG();
 
   const fb = computeFireBehavior({
     fuelModelId,
     windSpeedMph,
     windDirectionDeg,
-    slopeDeg: 0, // Slope handled per-cell below
+    slopeDeg,
+    slopeAspectDeg,
     deadFuelMoisture,
   });
 
@@ -346,7 +355,7 @@ export function stepFire(grid, params) {
         // This is deterministic given the PRNG
         const ignProb = Math.min(1, effectiveRos / n.dist);
 
-        if (random() < ignProb) {
+        if (rand() < ignProb) {
           newIgnitions.push([nx, ny]);
         }
       }
@@ -407,4 +416,13 @@ export function createPRNG(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// Module-level default PRNG (fixed seed) used only when stepFire is called
+// without an explicit PRNG. Deterministic across runs; callers that need
+// independent streams should pass their own createPRNG(seed) instance.
+let defaultPRNG = null;
+function getDefaultPRNG() {
+  if (!defaultPRNG) defaultPRNG = createPRNG(0x5EED1234);
+  return defaultPRNG;
 }

@@ -13,6 +13,7 @@ import {
   generateTerrain,
   applyScenario,
   getGuidedDemoSteps,
+  getZoneExits,
 } from '../engine/scenarios.js';
 import {
   gridToLonLat,
@@ -417,11 +418,18 @@ describe('gridToLonLat', () => {
     assert.equal(result.lon, origin.lon);
   });
 
-  test('positive grid coords increase lat/lon', () => {
+  test('positive grid X increases longitude (east)', () => {
     const origin = { lat: 34.0, lon: -118.0 };
-    const result = gridToLonLat(10, 10, 30, origin);
-    assert.ok(result.lat > origin.lat);
+    const result = gridToLonLat(10, 0, 30, origin);
     assert.ok(result.lon > origin.lon);
+    assert.equal(result.lat, origin.lat);
+  });
+
+  test('positive grid Y decreases latitude (North-up sign: grid Y increases south)', () => {
+    const origin = { lat: 34.0, lon: -118.0 };
+    const result = gridToLonLat(0, 10, 30, origin);
+    assert.ok(result.lat < origin.lat, 'grid Y increasing southward must decrease latitude');
+    assert.equal(result.lon, origin.lon);
   });
 
   test('uses default origin when not specified', () => {
@@ -883,5 +891,156 @@ describe('Integration - Full Pipeline', () => {
     const area1 = runPipeline();
     const area2 = runPipeline();
     assert.equal(area1, area2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Discrete Road Exits (regression: no more counting arbitrary map-edge cells)
+// ---------------------------------------------------------------------------
+
+describe('Discrete Road Exits', () => {
+  test('every scenario defines 1-3 discrete road exit nodes', () => {
+    for (const scenario of listScenarios()) {
+      assert.ok(Array.isArray(scenario.roadExits), `${scenario.id} needs roadExits`);
+      assert.ok(scenario.roadExits.length >= 1 && scenario.roadExits.length <= 3,
+        `${scenario.id} should have 1-3 exits, has ${scenario.roadExits.length}`);
+    }
+  });
+
+  test('exit nodes are within grid bounds and have unique ids and names', () => {
+    for (const scenario of listScenarios()) {
+      const ids = new Set();
+      for (const exit of scenario.roadExits) {
+        assert.ok(exit.x >= 0 && exit.x < scenario.grid.width, `${scenario.id} exit x`);
+        assert.ok(exit.y >= 0 && exit.y < scenario.grid.height, `${scenario.id} exit y`);
+        assert.ok(exit.name, `${scenario.id} exit name`);
+        assert.ok(!ids.has(exit.id), `${scenario.id} duplicate exit id ${exit.id}`);
+        ids.add(exit.id);
+      }
+    }
+  });
+
+  test('single-exit zones reference exactly one exit', () => {
+    for (const scenario of listScenarios()) {
+      for (const zone of scenario.zones) {
+        if (zone.type === 'SINGLE_EXIT_ROAD') {
+          const exits = getZoneExits(scenario, zone);
+          assert.equal(exits.length, 1, `${scenario.id}/${zone.name} should be served by exactly 1 exit`);
+        }
+      }
+    }
+  });
+
+  test('zones without exitIds can use all scenario exits', () => {
+    const scenario = getScenario('PACIFIC_NW_TIMBER');
+    const zone = scenario.zones[0];
+    const exits = getZoneExits(scenario, zone);
+    assert.equal(exits.length, scenario.roadExits.length);
+  });
+
+  test('getZoneExits filters by zone exitIds', () => {
+    const scenario = getScenario('WUI_SUBURB_SINGLE_EXIT');
+    const summit = scenario.zones.find(z => z.name.includes('Summit Drive'));
+    const exits = getZoneExits(scenario, summit);
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0].id, 'summit-drive');
+  });
+
+  test('WUI scenario has exactly 2 road exits (limited egress suburb)', () => {
+    const scenario = getScenario('WUI_SUBURB_SINGLE_EXIT');
+    assert.equal(scenario.roadExits.length, 2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scenario Geographic Origins (for GeoJSON export)
+// ---------------------------------------------------------------------------
+
+describe('Scenario Origins', () => {
+  test('every scenario defines a valid geographic origin', () => {
+    for (const scenario of listScenarios()) {
+      assert.ok(scenario.origin, `${scenario.id} needs origin`);
+      assert.ok(typeof scenario.origin.lat === 'number');
+      assert.ok(typeof scenario.origin.lon === 'number');
+      assert.ok(scenario.origin.lat >= -90 && scenario.origin.lat <= 90);
+      assert.ok(scenario.origin.lon >= -180 && scenario.origin.lon <= 180);
+    }
+  });
+
+  test('scenario origins are distinct', () => {
+    const origins = listScenarios().map(s => `${s.origin.lat},${s.origin.lon}`);
+    assert.equal(new Set(origins).size, origins.length);
+  });
+
+  test('fire perimeter export uses per-scenario origin coordinates', () => {
+    const scenario = getScenario('TEXAS_HILL_COUNTRY');
+    const grid = new FireGrid(scenario.grid.width, scenario.grid.height, scenario.grid.cellSizeM);
+    applyScenario(grid, scenario);
+    const geojson = exportFirePerimeterGeoJSON(grid, {
+      origin: scenario.origin,
+      scenarioName: scenario.name,
+    });
+    assert.ok(geojson.features.length > 0);
+    for (const f of geojson.features) {
+      const [lon, lat] = f.geometry.coordinates;
+      // Within ~0.1 degrees of the scenario origin (grid is 1800m x 1200m)
+      assert.ok(Math.abs(lat - scenario.origin.lat) < 0.1, `lat ${lat} near origin`);
+      assert.ok(Math.abs(lon - scenario.origin.lon) < 0.1, `lon ${lon} near origin`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Narration Accuracy (regression: narration must match computed engine output)
+// ---------------------------------------------------------------------------
+
+describe('Narration Accuracy', () => {
+  test('Texas narration spread rate matches the computed Rothermel ROS', () => {
+    const scenario = getScenario('TEXAS_HILL_COUNTRY');
+    const fb = computeFireBehavior(scenario.fire);
+    const narration = scenario.demoNarrative[1];
+    const match = narration.match(/roughly (\d+(?:\.\d+)?) m\/min/);
+    assert.ok(match, 'Texas narration should cite an approximate m/min value');
+    const cited = parseFloat(match[1]);
+    const computed = fb.rateOfSpread_mMin;
+    assert.ok(Math.abs(cited - computed) <= Math.max(5, computed * 0.1),
+      `Narration cites ${cited} m/min but engine computes ${computed.toFixed(1)} m/min`);
+  });
+
+  test('California narration spread rate does not overclaim the computed ROS', () => {
+    const scenario = getScenario('CALIFORNIA_CHAPARRAL');
+    const fb = computeFireBehavior(scenario.fire);
+    const narration = scenario.demoNarrative[0];
+    const match = narration.match(/over (\d+(?:\.\d+)?) meters per minute/);
+    assert.ok(match, 'California narration should cite a meters-per-minute value');
+    const cited = parseFloat(match[1]);
+    assert.ok(fb.rateOfSpread_mMin >= cited,
+      `Narration claims over ${cited} m/min but engine computes ${fb.rateOfSpread_mMin.toFixed(1)} m/min`);
+    // And the claim should be in the right ballpark (not wildly understated)
+    assert.ok(fb.rateOfSpread_mMin < cited * 2, 'Narration should be in the right ballpark');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pacific NW Slope Alignment (regression: slope preset must increase spread)
+// ---------------------------------------------------------------------------
+
+describe('Pacific NW Slope Alignment', () => {
+  test('uphill direction is aligned with wind-driven spread (east)', () => {
+    const scenario = getScenario('PACIFIC_NW_TIMBER');
+    // Wind FROM 270 (west) blows TOWARD 90 (east). Uphill = (aspect + 180) % 360.
+    const uphillDeg = (scenario.fire.slopeAspectDeg + 180) % 360;
+    const windTowardDeg = (scenario.fire.windDirectionDeg + 180) % 360;
+    assert.equal(uphillDeg, windTowardDeg, 'scenario uphill must align with wind-driven spread direction');
+  });
+
+  test('slope 0 -> 30 -> 60 degrees clearly increases computed spread rate', () => {
+    const scenario = getScenario('PACIFIC_NW_TIMBER');
+    const ros0 = computeFireBehavior({ ...scenario.fire, slopeDeg: 0 }).rateOfSpread_mMin;
+    const ros30 = computeFireBehavior({ ...scenario.fire, slopeDeg: 30 }).rateOfSpread_mMin;
+    const ros60 = computeFireBehavior({ ...scenario.fire, slopeDeg: 60 }).rateOfSpread_mMin;
+    assert.ok(ros30 > ros0, `slope 30 (${ros30.toFixed(1)}) should exceed slope 0 (${ros0.toFixed(1)})`);
+    assert.ok(ros60 > ros30, `slope 60 (${ros60.toFixed(1)}) should exceed slope 30 (${ros30.toFixed(1)})`);
+    assert.ok(ros60 > ros0 * 2, 'slope 60 should at least double the flat spread rate');
   });
 });

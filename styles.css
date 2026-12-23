@@ -999,6 +999,19 @@ body {
   border-radius: 3px;
 }
 
+/* ---------- ML Model Limits List ---------- */
+.ml-limits-list {
+  margin: 6px 0 0 0;
+  padding-left: 18px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.ml-limits-list li {
+  margin-bottom: 4px;
+}
+
 .weight-desc {
   font-size: 0.68rem;
   color: var(--text-muted);

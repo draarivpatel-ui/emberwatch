@@ -16,6 +16,7 @@ import {
   PM25_AQI_BREAKPOINTS,
   STABILITY_CLASSES,
 } from '../engine/plume.js';
+import { FireGrid, CELL_STATE, stepFire, createPRNG } from '../engine/cellular.js';
 
 // ---------------------------------------------------------------------------
 // PM2.5 to AQI Conversion
@@ -593,5 +594,235 @@ describe('Emission Rate Estimation', () => {
   test('zero fire front length produces zero emissions', () => {
     const rate = estimateEmissionRate(mockFireBehavior, 0);
     assert.equal(rate, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AQI Breakpoint Gap Regression (continuous bounds, no dead zones)
+// ---------------------------------------------------------------------------
+
+describe('AQI Breakpoint Gap Regression', () => {
+  test('breakpoint bounds are continuous (no gaps between categories)', () => {
+    for (let i = 1; i < PM25_AQI_BREAKPOINTS.length; i++) {
+      assert.equal(
+        PM25_AQI_BREAKPOINTS[i].cLow,
+        PM25_AQI_BREAKPOINTS[i - 1].cHigh,
+        `gap between breakpoint ${i - 1} and ${i}`
+      );
+    }
+  });
+
+  test('35.45 ug/m3 never returns AQI 0 (falls in USG band)', () => {
+    const r = pm25ToAQI(35.45);
+    assert.notEqual(r.aqi, 0);
+    assert.equal(r.category, 'Unhealthy for Sensitive Groups');
+    assert.ok(r.aqi >= 101 && r.aqi <= 150);
+  });
+
+  test('55.45 ug/m3 never returns AQI 0 (falls in Unhealthy band)', () => {
+    const r = pm25ToAQI(55.45);
+    assert.notEqual(r.aqi, 0);
+    assert.equal(r.category, 'Unhealthy');
+    assert.ok(r.aqi >= 151 && r.aqi <= 200);
+  });
+
+  test('125.45 ug/m3 never returns AQI 0 (falls in Very Unhealthy band)', () => {
+    const r = pm25ToAQI(125.45);
+    assert.notEqual(r.aqi, 0);
+    assert.equal(r.category, 'Very Unhealthy');
+    assert.ok(r.aqi >= 201 && r.aqi <= 300);
+  });
+
+  test('225.45 ug/m3 never returns AQI 0 (falls in Hazardous band)', () => {
+    const r = pm25ToAQI(225.45);
+    assert.notEqual(r.aqi, 0);
+    assert.equal(r.category, 'Hazardous');
+    assert.ok(r.aqi >= 301);
+  });
+
+  test('9.05 ug/m3 never returns AQI 0 (falls in Moderate band)', () => {
+    const r = pm25ToAQI(9.05);
+    assert.notEqual(r.aqi, 0);
+    assert.equal(r.category, 'Moderate');
+    assert.ok(r.aqi >= 51 && r.aqi <= 100);
+  });
+
+  test('dense sweep: no concentration in [0, 330] returns a fallthrough AQI 0 above 9.0', () => {
+    for (let c = 9.01; c <= 330; c += 0.01) {
+      const r = pm25ToAQI(c);
+      assert.notEqual(r.aqi, 0, `concentration ${c.toFixed(2)} returned AQI 0`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// North-South Wind Alignment (regression: plume must not be N-S mirrored)
+// Grid convention (shared with engine/cellular.js): up = North = -dy,
+// grid Y increases southward.
+// ---------------------------------------------------------------------------
+
+describe('North-South Wind Alignment', () => {
+  const plumeParams = {
+    emissionRateGs: 5000,
+    windSpeedMs: 10,
+    stabilityClass: 'D',
+    plumeHeightM: 30,
+    backgroundPm25: 5,
+    gridWidth: 40,
+    gridHeight: 40,
+    cellSizeM: 30,
+    originX: 0,
+    originY: 0,
+  };
+
+  function plumeCentroid(grid) {
+    let sumX = 0, sumY = 0, weight = 0;
+    for (let y = 0; y < grid.length; y++) {
+      for (let x = 0; x < grid[y].length; x++) {
+        const w = Math.max(0, grid[y][x].pm25UgM3 - 5);
+        sumX += x * w;
+        sumY += y * w;
+        weight += w;
+      }
+    }
+    return weight > 0 ? { x: sumX / weight, y: sumY / weight, weight } : null;
+  }
+
+  function fireCentroidOffset(grid, startX, startY) {
+    let sumX = 0, sumY = 0, count = 0;
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const s = grid.getState(x, y);
+        if (s === CELL_STATE.BURNED || s === CELL_STATE.BURNING) {
+          sumX += x;
+          sumY += y;
+          count++;
+        }
+      }
+    }
+    return count > 0 ? { dx: sumX / count - startX, dy: sumY / count - startY, count } : null;
+  }
+
+  test('wind FROM north (0 deg) pushes smoke SOUTH (+grid y)', () => {
+    const source = { x: 20, y: 10 };
+    const grid = plumeGrid({
+      ...plumeParams,
+      windDirectionDeg: 0, // FROM north, blowing toward south
+      sourceX: source.x * 30,
+      sourceY: source.y * 30,
+    });
+    const c = plumeCentroid(grid);
+    assert.ok(c, 'plume should have mass');
+    assert.ok(c.y > source.y, `smoke centroid y (${c.y.toFixed(1)}) should be south of source y (${source.y})`);
+  });
+
+  test('wind FROM south (180 deg) pushes smoke NORTH (-grid y)', () => {
+    const source = { x: 20, y: 30 };
+    const grid = plumeGrid({
+      ...plumeParams,
+      windDirectionDeg: 180, // FROM south, blowing toward north
+      sourceX: source.x * 30,
+      sourceY: source.y * 30,
+    });
+    const c = plumeCentroid(grid);
+    assert.ok(c, 'plume should have mass');
+    assert.ok(c.y < source.y, `smoke centroid y (${c.y.toFixed(1)}) should be north of source y (${source.y})`);
+  });
+
+  test('north wind: fire and smoke both travel south (aligned)', () => {
+    // Fire simulation with wind FROM north
+    const fireGrid = new FireGrid(40, 40, 30);
+    fireGrid.ignite(20, 10);
+    const rng = createPRNG(42);
+    for (let i = 0; i < 12; i++) {
+      stepFire(fireGrid, {
+        fuelModelId: 'CHAPARRAL_BRUSH',
+        windSpeedMph: 20,
+        windDirectionDeg: 0, // FROM north, blowing south
+        slopeDeg: 0,
+        deadFuelMoisture: 0.06,
+        tickMinutes: 1,
+        random: rng,
+      });
+    }
+    const fire = fireCentroidOffset(fireGrid, 20, 10);
+    assert.ok(fire && fire.count > 1, 'fire should have spread');
+    assert.ok(fire.dy > 0, `fire centroid should move south (+dy), got ${fire.dy.toFixed(2)}`);
+
+    // Smoke plume with the same wind
+    const smoke = plumeGrid({
+      ...plumeParams,
+      windDirectionDeg: 0,
+      sourceX: 20 * 30,
+      sourceY: 10 * 30,
+    });
+    const c = plumeCentroid(smoke);
+    assert.ok(c.y > 10, 'smoke should also travel south');
+
+    // Both move in the same N-S direction
+    assert.ok(Math.sign(fire.dy) === Math.sign(c.y - 10), 'fire and smoke N-S directions must agree');
+  });
+
+  test('south wind: fire and smoke both travel north (aligned)', () => {
+    const fireGrid = new FireGrid(40, 40, 30);
+    fireGrid.ignite(20, 30);
+    const rng = createPRNG(42);
+    for (let i = 0; i < 12; i++) {
+      stepFire(fireGrid, {
+        fuelModelId: 'CHAPARRAL_BRUSH',
+        windSpeedMph: 20,
+        windDirectionDeg: 180, // FROM south, blowing north
+        slopeDeg: 0,
+        deadFuelMoisture: 0.06,
+        tickMinutes: 1,
+        random: rng,
+      });
+    }
+    const fire = fireCentroidOffset(fireGrid, 20, 30);
+    assert.ok(fire && fire.count > 1, 'fire should have spread');
+    assert.ok(fire.dy < 0, `fire centroid should move north (-dy), got ${fire.dy.toFixed(2)}`);
+
+    const smoke = plumeGrid({
+      ...plumeParams,
+      windDirectionDeg: 180,
+      sourceX: 20 * 30,
+      sourceY: 30 * 30,
+    });
+    const c = plumeCentroid(smoke);
+    assert.ok(c.y < 30, 'smoke should also travel north');
+    assert.ok(Math.sign(fire.dy) === Math.sign(c.y - 30), 'fire and smoke N-S directions must agree');
+  });
+
+  test('gaussianPlume: receptor south of source is downwind when wind from north', () => {
+    const r = gaussianPlume({
+      emissionRateGs: 1000,
+      windSpeedMs: 5,
+      windDirectionDeg: 0, // FROM north, blowing south
+      stabilityClass: 'D',
+      sourceX: 0,
+      sourceY: 0,
+      receptorX: 0,
+      receptorY: 1000, // 1000m SOUTH of source in grid coords (+y = south)
+      plumeHeightM: 50,
+      backgroundPm25: 5,
+    });
+    assert.ok(r.downwindDistM > 0, 'south receptor should be downwind under north wind');
+    assert.ok(r.concentrationUgM3 > 0);
+  });
+
+  test('gaussianPlume: receptor north of source is upwind when wind from north', () => {
+    const r = gaussianPlume({
+      emissionRateGs: 1000,
+      windSpeedMs: 5,
+      windDirectionDeg: 0, // FROM north, blowing south
+      stabilityClass: 'D',
+      sourceX: 0,
+      sourceY: 1000,
+      receptorX: 0,
+      receptorY: 0, // 1000m NORTH of source in grid coords (-y = north)
+      plumeHeightM: 50,
+      backgroundPm25: 5,
+    });
+    assert.equal(r.concentrationUgM3, 0, 'north receptor should be upwind under north wind');
   });
 });

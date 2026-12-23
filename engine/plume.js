@@ -6,21 +6,27 @@
 
 // ---------------------------------------------------------------------------
 // US EPA PM2.5 AQI Breakpoints (2024 standard)
-// Concentration in ug/m^3
+// Concentration in ug/m^3. Bounds are CONTINUOUS: each category's cLow equals
+// the previous category's cHigh, so no concentration value ever falls into a
+// gap between breakpoints (e.g. 35.45 ug/m^3 correctly maps to the USG band
+// instead of falling through to AQI 0). Boundary values belong to the lower
+// category, matching EPA truncation convention.
 // ---------------------------------------------------------------------------
 
 export const PM25_AQI_BREAKPOINTS = [
-  { cLow: 0.0,   cHigh: 9.0,    aqiLow: 0,   aqiHigh: 50,  category: 'Good' },
-  { cLow: 9.1,   cHigh: 35.4,   aqiLow: 51,  aqiHigh: 100, category: 'Moderate' },
-  { cLow: 35.5,  cHigh: 55.4,   aqiLow: 101, aqiHigh: 150, category: 'Unhealthy for Sensitive Groups' },
-  { cLow: 55.5,  cHigh: 125.4,  aqiLow: 151, aqiHigh: 200, category: 'Unhealthy' },
-  { cLow: 125.5, cHigh: 225.4,  aqiLow: 201, aqiHigh: 300, category: 'Very Unhealthy' },
-  { cLow: 225.5, cHigh: 325.4,  aqiLow: 301, aqiHigh: 500, category: 'Hazardous' },
+  { cLow: 0.0,   cHigh: 9.0,   aqiLow: 0,   aqiHigh: 50,  category: 'Good' },
+  { cLow: 9.0,   cHigh: 35.4,  aqiLow: 51,  aqiHigh: 100, category: 'Moderate' },
+  { cLow: 35.4,  cHigh: 55.4,  aqiLow: 101, aqiHigh: 150, category: 'Unhealthy for Sensitive Groups' },
+  { cLow: 55.4,  cHigh: 125.4, aqiLow: 151, aqiHigh: 200, category: 'Unhealthy' },
+  { cLow: 125.4, cHigh: 225.4, aqiLow: 201, aqiHigh: 300, category: 'Very Unhealthy' },
+  { cLow: 225.4, cHigh: 325.4, aqiLow: 301, aqiHigh: 500, category: 'Hazardous' },
 ];
 
 /**
  * Convert PM2.5 concentration (ug/m^3) to US EPA AQI value.
- * Uses linear interpolation within breakpoints.
+ * Uses linear interpolation within breakpoints. Breakpoint bounds are
+ * continuous (no gaps); a value exactly on a shared boundary is assigned
+ * to the lower category.
  *
  * @param {number} concentration - PM2.5 in ug/m^3
  * @returns {Object} { aqi, category, breakpoint }
@@ -31,19 +37,19 @@ export function pm25ToAQI(concentration) {
   // Above the highest breakpoint
   if (c > 325.4) {
     // Extrapolate beyond 500 AQI
-    const aqi = Math.min(500, 301 + (c - 225.5) / (325.4 - 225.5) * (500 - 301));
+    const aqi = Math.min(500, 301 + (c - 225.4) / (325.4 - 225.4) * (500 - 301));
     return { aqi: Math.round(aqi), category: 'Hazardous', breakpoint: PM25_AQI_BREAKPOINTS[5] };
   }
 
   for (const bp of PM25_AQI_BREAKPOINTS) {
-    if (c >= bp.cLow && c <= bp.cHigh) {
+    if (c <= bp.cHigh) {
       const aqi = bp.aqiLow + (c - bp.cLow) / (bp.cHigh - bp.cLow) * (bp.aqiHigh - bp.aqiLow);
       return { aqi: Math.round(aqi), category: bp.category, breakpoint: bp };
     }
   }
 
-  // Fallback (should not reach here)
-  return { aqi: 0, category: 'Good', breakpoint: PM25_AQI_BREAKPOINTS[0] };
+  // Fallback (unreachable: continuous bounds cover [0, 325.4])
+  return { aqi: 500, category: 'Hazardous', breakpoint: PM25_AQI_BREAKPOINTS[5] };
 }
 
 /**
@@ -121,7 +127,7 @@ export function dispersionCoefficients(stabilityClass, downwindDistM) {
  * @param {Object} params
  * @param {number} params.emissionRateGs - PM2.5 emission rate (grams/second)
  * @param {number} params.windSpeedMs - Wind speed at stack height (m/s)
- * @param {number} params.windDirectionDeg - Direction wind blows TOWARD (0-360, meteorological)
+ * @param {number} params.windDirectionDeg - Meteorological wind direction, direction wind comes FROM (0-360)
  * @param {number} params.stabilityClass - Pasquill stability class (A-F)
  * @param {number} params.sourceX - Source X coordinate (meters, grid space)
  * @param {number} params.sourceY - Source Y coordinate (meters, grid space)
@@ -150,9 +156,14 @@ export function gaussianPlume(params) {
   const u = Math.max(0.5, windSpeedMs); // Minimum wind speed to avoid division by zero
   const Q = Math.max(0, emissionRateGs);
 
-  // Vector from source to receptor
+  // Vector from source to receptor.
+  // GRID CONVENTION (aligned with engine/cellular.js): grid X increases east,
+  // grid Y increases SOUTH (screen-down; up = North = -dy). The plume math
+  // below uses the standard math convention (y increases north), so the grid
+  // dy is negated here. This keeps smoke travel aligned with fire spread:
+  // wind FROM the north blows both fire and smoke SOUTH (+grid y).
   const dx = receptorX - sourceX;
-  const dy = receptorY - sourceY;
+  const dy = -(receptorY - sourceY);
   const distM = Math.sqrt(dx * dx + dy * dy);
 
   if (distM < 1) {

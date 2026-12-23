@@ -1,12 +1,22 @@
 /**
  * EmberWatch Evacuation Priority Classifier & Safe Routing Engine
- * Deterministic multi-feature risk model with explainable weights.
- * Dijkstra shortest-safe-path routing avoiding fire/smoke cells.
+ * Evacuation urgency scored by a genuine on-device trained ML model
+ * (multinomial logistic regression trained deterministically on a labeled
+ * synthetic dataset; see engine/ml-model.js). Dijkstra shortest-safe-path
+ * routing avoids fire/smoke cells and targets discrete road exits.
  * Pure JavaScript, zero external dependencies.
  */
 
 import { aqiSeverityLevel } from './plume.js';
 import { CELL_STATE } from './cellular.js';
+import {
+  getDefaultModel,
+  predictProbabilities,
+  probabilitiesToScore,
+  FEATURE_NAMES,
+  FEATURE_LABELS,
+  FEATURE_DESCRIPTIONS,
+} from './ml-model.js';
 
 // ---------------------------------------------------------------------------
 // Vulnerable Community Zone Types
@@ -59,25 +69,30 @@ export const ZONE_TYPES = {
 
 // ---------------------------------------------------------------------------
 // Multi-Feature Risk Model
-// Explainable feature weights for evacuation priority scoring.
+// Feature importances LEARNED by the on-device trained multinomial logistic
+// regression model (engine/ml-model.js), normalized to sum to 1. These are
+// not hand-set weights: they are derived from the model's trained weights
+// (mean absolute weight per feature across classes).
 // ---------------------------------------------------------------------------
 
-export const RISK_FEATURE_WEIGHTS = {
-  // Proximity to active fire (0-1, closer = higher risk)
-  fireProximity: { weight: 0.30, label: 'Fire Proximity', description: 'Distance to nearest active fire cell' },
-  // Smoke / AQI severity at zone location (0-5 normalized to 0-1)
-  smokeSeverity: { weight: 0.25, label: 'Smoke Severity', description: 'PM2.5 AQI level at zone centroid' },
-  // Inherent vulnerability of zone type (0-1)
-  zoneVulnerability: { weight: 0.20, label: 'Zone Vulnerability', description: 'Base vulnerability of facility type' },
-  // Evacuation route availability (0-1, fewer routes = higher risk)
-  routeAvailability: { weight: 0.15, label: 'Route Availability', description: 'Number of safe egress routes' },
-  // Population density factor (0-1)
-  populationDensity: { weight: 0.10, label: 'Population Density', description: 'Relative population in zone' },
-};
+const trainedModel = getDefaultModel();
+
+export const RISK_FEATURE_WEIGHTS = Object.fromEntries(
+  FEATURE_NAMES.map(name => [
+    name,
+    {
+      weight: trainedModel.importances[name],
+      label: FEATURE_LABELS[name],
+      description: FEATURE_DESCRIPTIONS[name],
+    },
+  ])
+);
 
 /**
  * Compute evacuation priority risk score for a vulnerable zone.
- * Returns a score 0-100 with explainable feature breakdown.
+ * The score derives from the trained ML model's live class probabilities
+ * (expected priority-band midpoint), not from hand-set weights.
+ * Returns a score 0-100 with an explainable feature attribution breakdown.
  *
  * @param {Object} params
  * @param {string} params.zoneType - One of ZONE_TYPES keys
@@ -86,7 +101,7 @@ export const RISK_FEATURE_WEIGHTS = {
  * @param {number} params.safeRouteCount - Number of safe evacuation routes available
  * @param {number} params.populationDensity - Relative population density (0-1)
  * @param {number} params.maxFireDistanceM - Distance at which fire proximity risk = 0 (default 5000m)
- * @returns {Object} Risk score and feature breakdown
+ * @returns {Object} Risk score, priority, model probabilities, and feature breakdown
  */
 export function computeEvacuationRisk(params) {
   const {
@@ -103,7 +118,7 @@ export function computeEvacuationRisk(params) {
   // Feature 1: Fire proximity (0-1, inverse distance)
   const fireProx = Math.max(0, Math.min(1, 1 - distanceToFireM / maxFireDistanceM));
 
-  // Feature 2: Smoke severity (AQI normalized to 0-1, 0-500 AQI range)
+  // Feature 2: Smoke severity (AQI normalized to 0-1, 0-300 AQI range)
   const smokeSev = Math.max(0, Math.min(1, aqi / 300));
 
   // Feature 3: Zone vulnerability (from zone type)
@@ -120,19 +135,20 @@ export function computeEvacuationRisk(params) {
   // Feature 5: Population density (0-1)
   const popDensity = Math.max(0, Math.min(1, populationDensity));
 
-  // Weighted sum
-  const w = RISK_FEATURE_WEIGHTS;
-  const rawScore =
-    fireProx * w.fireProximity.weight +
-    smokeSev * w.smokeSeverity.weight +
-    zoneVuln * w.zoneVulnerability.weight +
-    routeRisk * w.routeAvailability.weight +
-    popDensity * w.populationDensity.weight;
+  const featureValues = {
+    fireProximity: fireProx,
+    smokeSeverity: smokeSev,
+    zoneVulnerability: zoneVuln,
+    routeAvailability: routeRisk,
+    populationDensity: popDensity,
+  };
 
-  // Scale to 0-100
-  const score = Math.round(rawScore * 100);
+  // Run the trained on-device ML model
+  const featureVector = FEATURE_NAMES.map(name => featureValues[name]);
+  const { probabilities, predictedClass } = predictProbabilities(trainedModel, featureVector);
+  const score = probabilitiesToScore(probabilities);
 
-  // Priority classification
+  // Priority classification from the 0-100 score
   let priority;
   if (score >= 70) priority = 'IMMEDIATE';
   else if (score >= 50) priority = 'HIGH';
@@ -140,17 +156,34 @@ export function computeEvacuationRisk(params) {
   else if (score >= 15) priority = 'MODERATE';
   else priority = 'LOW';
 
+  // Explainable attribution: each feature's share of the final score,
+  // proportional to (normalized value x learned importance).
+  const rawAttr = FEATURE_NAMES.map(name => featureValues[name] * trainedModel.importances[name]);
+  const attrTotal = rawAttr.reduce((s, v) => s + v, 0);
+  const features = {};
+  FEATURE_NAMES.forEach((name, i) => {
+    const share = attrTotal > 0 ? rawAttr[i] / attrTotal : trainedModel.importances[name];
+    features[name] = {
+      value: featureValues[name],
+      weight: trainedModel.importances[name],
+      contribution: (score / 100) * share,
+      label: FEATURE_LABELS[name],
+    };
+  });
+
   return {
     score,
     priority,
     zoneType,
     zoneName: zone.name,
-    features: {
-      fireProximity: { value: fireProx, weight: w.fireProximity.weight, contribution: fireProx * w.fireProximity.weight, label: w.fireProximity.label },
-      smokeSeverity: { value: smokeSev, weight: w.smokeSeverity.weight, contribution: smokeSev * w.smokeSeverity.weight, label: w.smokeSeverity.label },
-      zoneVulnerability: { value: zoneVuln, weight: w.zoneVulnerability.weight, contribution: zoneVuln * w.zoneVulnerability.weight, label: w.zoneVulnerability.label },
-      routeAvailability: { value: routeRisk, weight: w.routeAvailability.weight, contribution: routeRisk * w.routeAvailability.weight, label: w.routeAvailability.label },
-      populationDensity: { value: popDensity, weight: w.populationDensity.weight, contribution: popDensity * w.populationDensity.weight, label: w.populationDensity.label },
+    features,
+    probabilities,
+    predictedClass,
+    modelMetrics: {
+      accuracy: trainedModel.metrics.accuracy,
+      macroF1: trainedModel.metrics.macroF1,
+      trainSize: trainedModel.trainSize,
+      testSize: trainedModel.testSize,
     },
     inputs: { distanceToFireM, aqi, safeRouteCount, populationDensity },
   };
@@ -322,28 +355,39 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
 }
 
 /**
- * Find all safe evacuation routes from a zone to any edge of the grid.
- * Returns the best route and count of viable routes.
+ * Find safe evacuation routes from a zone to discrete road exit nodes.
+ * When options.exits is provided (array of {x, y, name}), only those named
+ * road exits are targeted and viableRouteCount counts reachable exits, so
+ * route-loss risk genuinely discriminates (a single-exit neighborhood served
+ * by one threatened exit scores 0 viable routes). Without options.exits,
+ * falls back to targeting all grid-edge cells (legacy behavior).
  *
  * @param {FireGrid} grid
  * @param {Array} plume
  * @param {{x: number, y: number}} start
  * @param {Object} options
+ * @param {Array<{x: number, y: number, name?: string}>} [options.exits] - Discrete road exit nodes
  * @returns {Object} { bestRoute, viableRouteCount, routes }
  */
 export function findEvacuationRoutes(grid, plume, start, options = {}) {
   const { width, height } = grid;
   const routes = [];
 
-  // Target all edge cells as potential evacuation endpoints
-  const targets = [];
-  for (let x = 0; x < width; x++) {
-    targets.push({ x, y: 0 });
-    targets.push({ x, y: height - 1 });
-  }
-  for (let y = 1; y < height - 1; y++) {
-    targets.push({ x: 0, y });
-    targets.push({ x: width - 1, y });
+  let targets;
+  if (Array.isArray(options.exits) && options.exits.length > 0) {
+    // Discrete road exit nodes defined per scenario
+    targets = options.exits.map(e => ({ x: e.x, y: e.y, name: e.name || 'Road Exit' }));
+  } else {
+    // Legacy fallback: target all edge cells as potential evacuation endpoints
+    targets = [];
+    for (let x = 0; x < width; x++) {
+      targets.push({ x, y: 0 });
+      targets.push({ x, y: height - 1 });
+    }
+    for (let y = 1; y < height - 1; y++) {
+      targets.push({ x: 0, y });
+      targets.push({ x: width - 1, y });
+    }
   }
 
   for (const target of targets) {

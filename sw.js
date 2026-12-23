@@ -2,9 +2,13 @@
  * EmberWatch Service Worker
  * Offline-first cache strategy: cache-all, serve-from-cache.
  * Zero external URLs. All assets are local.
+ * Cache names are namespaced with the "emberwatch-" prefix; activation only
+ * ever deletes caches belonging to EmberWatch itself, never other apps
+ * hosted on the same origin.
  */
 
-const CACHE_NAME = 'emberwatch-v1';
+const CACHE_PREFIX = 'emberwatch-';
+const CACHE_NAME = 'emberwatch-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +20,7 @@ const ASSETS = [
   './engine/evacuate.js',
   './engine/scenarios.js',
   './engine/export.js',
+  './engine/ml-model.js',
 ];
 
 // Install: pre-cache all assets
@@ -28,13 +33,13 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// Activate: clean up old caches
+// Activate: clean up OLD EMBERWATCH caches only (never other apps' caches)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME)
+          .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
           .map((name) => caches.delete(name))
       );
     })
