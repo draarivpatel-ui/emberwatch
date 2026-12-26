@@ -353,6 +353,7 @@ body {
   -webkit-appearance: none;
   appearance: none;
   background: var(--control-border);
+  border: none;
   border-radius: 3px;
   cursor: pointer;
 }
@@ -455,6 +456,17 @@ body {
   background: var(--accent-bg);
   color: var(--accent);
   border-color: var(--accent);
+}
+
+/* WCAG AA: active secondary button text must reach >= 5.0:1 on the
+   semi-transparent accent background composited over the tertiary surface.
+   Dark theme lifts the text to a brighter accent tint; light theme deepens
+   it to the accent-dim shade. Border (accent vs bg-tertiary) stays >= 3.0:1. */
+[data-theme="dark"] .btn-secondary.active {
+  color: #ff7a3a;
+}
+[data-theme="light"] .btn-secondary.active {
+  color: var(--accent-dim);
 }
 
 .btn-full {
@@ -1183,7 +1195,7 @@ body {
 }
 
 .footer-divider {
-  color: var(--border-light);
+  color: var(--text-muted);
 }
 
 .footer-disclaimer {

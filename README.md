@@ -36,7 +36,7 @@ EmberWatch is a deterministic wildfire early-warning workbench that runs entirel
 
 The application combines three scientific models plus a trained on-device machine learning classifier into a single interactive workspace:
 
-1. **Rothermel (1972) Surface Fire Spread Model** with Anderson (1982) fuel models for computing rate of spread, Byram fireline intensity, and flame length. Characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) surface-area-weighted arithmetic mean across fuel size classes.
+1. **Rothermel (1972) Surface Fire Spread Model** with Anderson (1982) fuel models for computing rate of spread, Byram fireline intensity, and flame length. Characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) load-weighted arithmetic mean across fuel size classes.
 2. **Gaussian Smoke Plume Model** with Pasquill-Gifford dispersion coefficients and US EPA PM2.5 AQI breakpoints for downwind air quality assessment. Emission rates use the actual Rothermel fuel consumed per unit area, so chaparral brush emits realistically more PM2.5 than short grass.
 3. **Physics-Coupled Evacuation Urgency Classifier**: a 2-layer MLP (tanh hidden, softmax output) with a 5-member bootstrap ensemble, trained on-device at load time via seeded gradient descent. Ground-truth labels come from coupled nonlinear wildfire physics (Rothermel fireline arrival time, Gaussian plume AQI exceedance, road-corridor bottleneck interactions, stochastic wind-gust shifts), not a simple linear formula. Includes Brier score calibration, reliability bins, and ensemble uncertainty quantification.
 4. **Dijkstra shortest-safe-path routing** with a binary min-heap priority queue (O((V+E) log V)) to discrete road exit nodes for evacuation corridor optimization.
@@ -47,16 +47,16 @@ An interactive 2D cellular automata fire perimeter simulator ties these models t
 
 ## Features
 
-- **Deterministic fire physics**: Rothermel surface fire spread with 4 Anderson fuel models (Short Grass FM1, Chaparral Brush FM4, Timber Litter FM10, Slash FM12), standard mineral damping (eta_s = 0.4174 for S_e = 0.01), standard surface-area-weighted characteristic sigma
+- **Deterministic fire physics**: Rothermel surface fire spread with 4 Anderson fuel models (Short Grass FM1, Chaparral Brush FM4, Timber Litter FM10, Slash FM12), standard mineral damping (eta_s = 0.4174 for S_e = 0.01), standard load-weighted characteristic sigma
 - **Interactive canvas simulation**: Click to ignite, draw firebreaks and retardant lines, watch fire spread with wind and slope bias; the UI slope slider is wired directly into the spread engine
 - **Real-time telemetry**: Burned area (hectares), containment percentage (BURNED cells excluded from containment lines), active burning cells, head fire ROS
-- **Gaussian smoke plume**: Downwind PM2.5 concentrations mapped to US EPA AQI categories with 6 continuous breakpoint levels (no gaps); emission rates scale with actual Rothermel fuel consumption (chaparral emits ~15x more PM2.5 than short grass per unit area); smoke travels in the same compass direction as the fire
+- **Gaussian smoke plume**: Downwind PM2.5 concentrations mapped to US EPA AQI categories with 6 continuous breakpoint levels (no gaps); emission rates scale with actual Rothermel fuel consumption (chaparral emits ~28x more PM2.5 than short grass at equal 20 mph wind and fire front length); smoke travels in the same compass direction as the fire
 - **Physics-coupled ML classifier**: 2-layer MLP with 5-member bootstrap ensemble trained at load time on 850 physics-generated scenarios (600 train / 250 held-out), with live class probabilities, ensemble uncertainty (95% CI), Brier score calibration, reliability bins, learned feature importances, and held-out accuracy/F1/Brier displayed in the UI alongside majority-class and distance-only rule baselines
 - **Discrete road exit routing**: Dijkstra shortest-safe-path corridors with binary min-heap (O((V+E) log V)) to named road exit nodes (1-3 per scenario); single-exit neighborhoods genuinely lose their only route when it is threatened
 - **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
 - **6-step Show me tour**: Narrated walkthrough from scenario load to situation report export
 - **Export formats**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins), CSV (telemetry, fire behavior, zone risk), JSON (full situation report)
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v5); fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v6); fully functional without network
 - **Light and dark themes**: Emergency-operations editorial UI, responsive at 390px and 1280px
 - **Zero external URLs**: No CDNs, no external fonts, no analytics, no network calls
 
@@ -82,7 +82,7 @@ Where:
 
 The mineral damping coefficient uses the standard Rothermel (1972) form `eta_s = min(1.0, 0.174 * S_e^(-0.19))` with effective mineral content `S_e = 0.01`, giving `eta_s ~ 0.4174`. It depends on mineral content only, not on the fuel surface-area-to-volume ratio.
 
-The characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) surface-area-weighted arithmetic mean across all fuel size classes: `sigma = sum(w_i * sigma_i) / sum(w_i)`, matching the formulation in Albini (1976) and BehavePlus fuel model benchmarks. Golden validation tests verify sigma values against published Anderson (1982) ranges.
+The characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) load-weighted arithmetic mean across all fuel size classes: `sigma = sum(w_i * sigma_i) / sum(w_i)`, matching the formulation in Albini (1976) and BehavePlus fuel model benchmarks. Golden validation tests verify sigma values against published Anderson (1982) ranges.
 
 ### Anderson Fuel Models
 
@@ -146,7 +146,7 @@ Breakpoint bounds are continuous: each category's lower bound equals the previou
 
 ### Emission Rate Estimation
 
-PM2.5 emission rates are estimated from fire behavior using an emission factor approach: 12 g PM2.5 per kg of fuel consumed, scaled by the active fire front length and rate of spread. The fuel consumed per unit area comes directly from the Rothermel fuel model calculation, so chaparral brush (2.431 kg/m^2) emits roughly 15x more PM2.5 than short grass (0.166 kg/m^2) at equal wind and fire front length. A unit test verifies this relationship.
+PM2.5 emission rates are estimated from fire behavior using an emission factor approach: 12 g PM2.5 per kg of fuel consumed, scaled by the active fire front length and rate of spread. The fuel consumed per unit area comes directly from the Rothermel fuel model calculation, so chaparral brush (2.431 kg/m^2) emits roughly 28x more PM2.5 than short grass (0.166 kg/m^2) at equal 20 mph wind and fire front length (fuel-consumed ratio ~14.7x multiplied by ROS ratio ~2.0x). A unit test verifies this relationship.
 
 ---
 
@@ -280,7 +280,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 ## Testing
 
-**509 deterministic unit tests** across 7 test files, all passing:
+**515 deterministic unit tests** across 7 test files, all passing:
 
 | Test File | Tests | Coverage |
 |---|---|---|
@@ -290,13 +290,13 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing with min-heap, fire distance |
 | `tests/scenarios-export.test.js` | 109 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, slope slider sensitivity across all 4 scenarios, vector wind+slope combination, CSV formula injection and RFC 4180 sanitization, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
-| `tests/project-files.test.js` | 13 | Service worker cache safety (v5), MIT license, .nojekyll, determinism and path constraints, documentation constraints |
+| `tests/project-files.test.js` | 19 | Service worker cache safety (v6), ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
 
 - **Rothermel ROS monotonicity**: Wind speed, slope, and fuel moisture each produce monotonic ROS changes
 - **Standard mineral damping**: eta_s = min(1, 0.174 * S_e^-0.19) ~ 0.4174, independent of fuel sigma
-- **Characteristic sigma golden validation**: Surface-area-weighted arithmetic mean verified against published Anderson (1982) ranges and BehavePlus plausible ROS ranges
+- **Characteristic sigma golden validation**: Load-weighted arithmetic mean verified against published Anderson (1982) ranges and BehavePlus plausible ROS ranges
 - **Byram intensity and flame length**: Power-law verification, intensity-ROS proportionality, severity classification
 - **Cellular automata containment**: Complete ring containment, partial barriers, retardant lines, BURNED cells excluded from containment (regression)
 - **Slope wiring**: UI slope parameter reaches the spread engine; 0/30/60 degrees increase head spread
@@ -319,7 +319,7 @@ emberwatch/
   index.html                   # Main application shell
   app.js                       # UI wiring, canvas rendering, interactions
   styles.css                   # Emergency-ops editorial UI (light + dark)
-  sw.js                        # Offline service worker (emberwatch-v5 cache)
+  sw.js                        # Offline service worker (emberwatch-v6 cache)
   check.js                     # Syntax + URL + determinism + docs validator
   package.json                 # npm test / npm run check scripts
   LICENSE                      # MIT License
@@ -397,7 +397,7 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
 - **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
-- **Automated verification**: correctness claims rest on the 509-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
+- **Automated verification**: correctness claims rest on the 515-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 

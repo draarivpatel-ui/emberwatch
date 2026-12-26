@@ -17,7 +17,7 @@
 | **Repo URL** | https://github.com/draarivpatel-ui/emberwatch |
 | **Type** | Zero-backend, offline-first static web application |
 | **External Dependencies** | Zero (no CDNs, no runtime packages, no network calls) |
-| **Test Count** | 509 deterministic unit tests, all passing |
+| **Test Count** | 515 deterministic unit tests, all passing |
 | **Check Status** | `npm run check` passes: syntax valid, zero external URLs, zero unseeded randomness, .nojekyll present, docs constraints enforced |
 
 ---
@@ -34,9 +34,9 @@ Vulnerable populations (children in schools, patients in hospitals, elderly in c
 
 EmberWatch is a fully offline, deterministic wildfire early-warning workbench that runs entirely in any modern web browser. It combines established scientific models with a genuine trained on-device machine learning classifier in a single interactive workspace:
 
-1. **Rothermel (1972) Surface Fire Spread Model** with Anderson (1982) fuel models, computing rate of spread, Byram fireline intensity, and flame length from wind, slope, fuel moisture, and fuel type inputs, using the standard mineral damping coefficient (eta_s ~ 0.4174) and the standard surface-area-weighted characteristic sigma.
+1. **Rothermel (1972) Surface Fire Spread Model** with Anderson (1982) fuel models, computing rate of spread, Byram fireline intensity, and flame length from wind, slope, fuel moisture, and fuel type inputs, using the standard mineral damping coefficient (eta_s ~ 0.4174) and the standard load-weighted characteristic sigma.
 
-2. **Gaussian Smoke Plume Model** with Pasquill-Gifford dispersion coefficients, mapping downwind PM2.5 concentrations to US EPA AQI categories across six continuous breakpoint levels (no gaps between categories), with smoke travel aligned to the same compass direction as fire spread. Emission rates use actual Rothermel fuel consumption, so chaparral emits ~15x more PM2.5 than short grass.
+2. **Gaussian Smoke Plume Model** with Pasquill-Gifford dispersion coefficients, mapping downwind PM2.5 concentrations to US EPA AQI categories across six continuous breakpoint levels (no gaps between categories), with smoke travel aligned to the same compass direction as fire spread. Emission rates use actual Rothermel fuel consumption, so chaparral emits ~28x more PM2.5 than short grass at equal 20 mph wind.
 
 3. **Physics-Coupled Evacuation Urgency Classifier**: a 2-layer MLP with 5-member bootstrap ensemble trained on-device at load time via seeded gradient descent. Ground-truth labels come from coupled nonlinear wildfire physics (Rothermel fireline arrival, plume AQI exceedance, road bottleneck interactions, wind-gust shifts), not a linear formula. Includes Brier score calibration, reliability bins, and ensemble uncertainty quantification. Held-out: 74.0% accuracy, 70.8% macro F1, 0.3473 Brier, beating both majority-class (44.4% / 15.4% / 1.1120) and distance-only rule (49.6% / 44.5% / 1.0080) baselines on all metrics.
 
@@ -52,7 +52,7 @@ An interactive 2D cellular automata fire perimeter simulator on HTML5 Canvas tie
 
 The Rothermel model computes surface fire rate of spread from fuel bed characteristics (load, depth, surface-area-to-volume ratio, particle density), environmental inputs (wind speed, wind direction, terrain slope, fuel moisture), and empirically derived sub-models for reaction velocity, propagating flux, wind factor, slope factor, moisture damping, and mineral damping (`eta_s = min(1.0, 0.174 * S_e^(-0.19))` with `S_e = 0.01`, giving ~0.4174).
 
-The characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) surface-area-weighted arithmetic mean: `sigma = sum(w_i * sigma_i) / sum(w_i)` across all fuel size classes, matching Albini (1976) and BehavePlus benchmarks. Golden validation tests verify sigma values against published Anderson (1982) ranges.
+The characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) load-weighted arithmetic mean: `sigma = sum(w_i * sigma_i) / sum(w_i)` across all fuel size classes, matching Albini (1976) and BehavePlus benchmarks. Golden validation tests verify sigma values against published Anderson (1982) ranges.
 
 EmberWatch implements four Anderson fuel models:
 
@@ -69,7 +69,7 @@ Derived metrics include Byram fireline intensity (kW/m), flame length (m) via th
 
 The Gaussian plume equation computes PM2.5 concentration at any receptor point from an emission source, accounting for wind speed, atmospheric stability (six Pasquill-Gifford classes A through F), plume height, and ground reflection. Concentrations are converted to US EPA AQI values using the 2024 PM2.5 breakpoint table with continuous bounds (6 categories from Good to Hazardous, no gaps between categories). Grid coordinates share one convention with the fire engine (up = North), so wind from the north drives both fire and smoke south.
 
-PM2.5 emission rates are estimated from fire behavior using a 12 g/kg emission factor scaled by active fire front length and rate of spread. The fuel consumed per unit area comes from the Rothermel calculation, so chaparral brush (2.431 kg/m^2) emits roughly 15x more PM2.5 than short grass (0.166 kg/m^2) at equal conditions. A unit test verifies this relationship.
+PM2.5 emission rates are estimated from fire behavior using a 12 g/kg emission factor scaled by active fire front length and rate of spread. The fuel consumed per unit area comes from the Rothermel calculation, so chaparral brush (2.431 kg/m^2) emits roughly 28x more PM2.5 than short grass (0.166 kg/m^2) at equal 20 mph wind and fire front length (fuel-consumed ratio ~14.7x multiplied by ROS ratio ~2.0x). A unit test verifies this relationship.
 
 ### Evacuation Intelligence (Physics-Coupled Trained On-Device ML)
 
@@ -139,9 +139,9 @@ Additionally, the entire application was developed with AI coding assistance (di
 
 - **Zero backend**: All computation runs client-side in the browser
 - **Zero external dependencies**: No npm runtime packages, no CDNs, no external fonts, no analytics
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v5, only ever deletes its own caches); fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v6, only ever deletes its own caches); fully functional without network
 - **Deterministic**: Seeded PRNG and fixed-seed model training ensure reproducible simulations and identical model weights; unseeded randomness is banned by the check script
-- **509 unit tests**: Comprehensive coverage of fire physics monotonicity, plume/AQI breakpoint continuity, north-south fire/smoke alignment, slope wiring, discrete exit routing, ML training determinism, baseline comparison, Brier calibration, uncertainty quantification, containment correctness, emission rate fuel coupling, characteristic sigma golden validation, and export formats
+- **515 unit tests**: Comprehensive coverage of fire physics monotonicity, plume/AQI breakpoint continuity, north-south fire/smoke alignment, slope wiring, discrete exit routing, ML training determinism, baseline comparison, Brier calibration, uncertainty quantification, containment correctness, emission rate fuel coupling, characteristic sigma golden validation, and export formats
 - **Responsive**: Emergency-ops editorial UI with light and dark themes, tested at 390px and 1280px
 - **Export capable**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins and North-up coordinate signs), CSV (telemetry, risk scores), JSON (full situation report)
 
@@ -151,8 +151,8 @@ Additionally, the entire application was developed with AI coding assistance (di
 
 ```
 npm test
-  tests 509
-  pass 509
+  tests 515
+  pass 515
   fail 0
 ```
 
@@ -174,7 +174,7 @@ npm run check
 |---|---|
 | Rothermel ROS monotonicity | Wind speed, slope, and moisture each produce monotonic ROS changes |
 | Standard mineral damping | eta_s = min(1, 0.174 * S_e^-0.19) ~ 0.4174, independent of fuel sigma |
-| Characteristic sigma | Surface-area-weighted arithmetic mean; golden validation against Anderson (1982) ranges and BehavePlus plausible ROS |
+| Characteristic sigma | Load-weighted arithmetic mean; golden validation against Anderson (1982) ranges and BehavePlus plausible ROS |
 | Byram intensity and flame length | Power-law relationship, intensity-ROS proportionality, severity thresholds |
 | Cellular automata containment | Firebreak rings contain fire, retardant blocks spread, BURNED cells excluded from containment (regression) |
 | Slope wiring | UI slope parameter reaches the engine; 0/30/60 degrees increase head spread |
@@ -206,7 +206,7 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 ## Development Process
 
 - **Solo developer, AI-assisted**: a solo developer directed the project; engine modules, UI, and tests were drafted with an AI coding agent under the developer's direction, with all architecture, model selection, and final decisions made by the human developer.
-- **Automated verification over manual claims**: correctness rests on the 509-test automated suite (`npm test`) and the `npm run check` validator, which enforce syntax, zero external URLs, determinism, path hygiene, and documentation constraints. Reported metrics (74.0% held-out accuracy, 70.8% macro F1, 0.3473 Brier) are measured values produced by the suite.
+- **Automated verification over manual claims**: correctness rests on the 515-test automated suite (`npm test`) and the `npm run check` validator, which enforce syntax, zero external URLs, determinism, path hygiene, and documentation constraints. Reported metrics (74.0% held-out accuracy, 70.8% macro F1, 0.3473 Brier) are measured values produced by the suite.
 - **Audit-driven iteration**: an independent model audit identified concrete weaknesses (decorative ML with linear labels presented as AI, hardcoded emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitle clutter); each fix ships with a regression test.
 - **Honest disclosure**: limitations of the synthetic training data and the model are stated explicitly in the UI, README, and this pack rather than overclaimed.
 
@@ -216,13 +216,13 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 
 1. **Genuine runtime AI with verified superiority**: a real 2-layer MLP with 5-member bootstrap ensemble trained on-device at load time on physics-coupled nonlinear labels, verified to beat both majority-class and distance-only rule baselines on accuracy, macro F1, and Brier score, with calibration metrics (Brier, ECE, reliability bins) and uncertainty quantification (95% CI) displayed in the UI.
 
-2. **Scientific rigor**: implements peer-reviewed models (Rothermel 1972 with standard mineral damping AND standard surface-area-weighted characteristic sigma, Byram 1959, Anderson 1982/1983, Pasquill-Gifford, US EPA 2024 AQI with continuous breakpoints) with automated monotonicity, boundary, and golden validation tests.
+2. **Scientific rigor**: implements peer-reviewed models (Rothermel 1972 with standard mineral damping AND standard load-weighted characteristic sigma, Byram 1959, Anderson 1982/1983, Pasquill-Gifford, US EPA 2024 AQI with continuous breakpoints) with automated monotonicity, boundary, and golden validation tests.
 
 3. **Explainable AI**: every score shows live class probabilities, ensemble uncertainty intervals, learned feature importances, and a per-feature attribution breakdown, addressing the critical need for interpretable AI in emergency management.
 
 4. **Offline-first design**: during wildfires, connectivity fails first. EmberWatch works entirely offline after initial load, directly addressing a real emergency-response constraint.
 
-5. **Deterministic and tested**: 509 passing tests verify monotonicity, containment correctness, breakpoint continuity, routing avoidance, model metrics, baseline superiority, calibration, and reproducibility. Judges can run `npm test` and verify every claim.
+5. **Deterministic and tested**: 515 passing tests verify monotonicity, containment correctness, breakpoint continuity, routing avoidance, model metrics, baseline superiority, calibration, and reproducibility. Judges can run `npm test` and verify every claim.
 
 6. **Zero dependencies**: No CDNs, no trackers, no external requests. The entire application is auditable source code.
 

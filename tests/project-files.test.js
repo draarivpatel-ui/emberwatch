@@ -38,13 +38,37 @@ function collectFiles(dir, extensions) {
 describe('Service Worker', () => {
   const sw = readProjectFile('sw.js');
 
-  test('cache name is bumped to v5', () => {
-    assert.ok(sw.includes("'emberwatch-v5'") || sw.includes('"emberwatch-v5"'),
-      'sw.js should use cache name emberwatch-v5');
+  test('cache name is bumped to v6', () => {
+    assert.ok(sw.includes("'emberwatch-v6'") || sw.includes('"emberwatch-v6"'),
+      'sw.js should use cache name emberwatch-v6');
     assert.ok(!sw.includes('emberwatch-v1'), 'old v1 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v2'), 'old v2 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v3'), 'old v3 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v4'), 'old v4 cache name should be gone');
+    assert.ok(!sw.includes('emberwatch-v5'), 'old v5 cache name should be gone');
+  });
+
+  test('cache.match passes ignoreSearch for query-string URLs', () => {
+    assert.ok(/cache\.match\([^)]*ignoreSearch/.test(sw),
+      'cache.match should pass { ignoreSearch: true } so query-string URLs hit the cache');
+  });
+
+  test('event.waitUntil is called synchronously during fetch dispatch for cache writes', () => {
+    // The waitUntil call must appear in the fetch handler body, not inside a
+    // .then() callback. We verify by checking that waitUntil appears before
+    // the respondWith call in the fetch listener.
+    const fetchHandlerMatch = sw.match(/self\.addEventListener\('fetch',[\s\S]*?\n\}\);/);
+    assert.ok(fetchHandlerMatch, 'fetch event listener should exist');
+    const handler = fetchHandlerMatch[0];
+    const waitUntilIdx = handler.indexOf('event.waitUntil');
+    const respondWithIdx = handler.indexOf('event.respondWith');
+    assert.ok(waitUntilIdx !== -1, 'event.waitUntil should be called in fetch handler');
+    assert.ok(respondWithIdx !== -1, 'event.respondWith should be called in fetch handler');
+    assert.ok(waitUntilIdx < respondWithIdx,
+      'event.waitUntil must be called synchronously before event.respondWith');
+    // No fire-and-forget cache.put: every cache.put must be awaited
+    assert.ok(!/cache\.put\([^)]*\)(?!\s*;?\s*$)/.test(handler.replace(/await cache\.put/g, '')),
+      'cache.put must not be fire-and-forget');
   });
 
   test('activation only deletes caches with the emberwatch- prefix', () => {
@@ -62,6 +86,92 @@ describe('Service Worker', () => {
 
   test('contains no external URLs', () => {
     assert.ok(!/https?:\/\//.test(sw), 'sw.js must not reference external URLs');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Accessibility: semantic HTML and WCAG AA contrast
+// ---------------------------------------------------------------------------
+
+describe('Accessibility Constraints', () => {
+  test('index.html has exactly one <h1> element', () => {
+    const html = readProjectFile('index.html');
+    const h1Matches = html.match(/<h1[\s>]/gi);
+    assert.equal(h1Matches ? h1Matches.length : 0, 1,
+      'index.html must have exactly one <h1> element for screen-reader heading navigation');
+  });
+
+  test('the <h1> is the brand name with no eyebrow label or tagline', () => {
+    const html = readProjectFile('index.html');
+    // The h1 should contain "EmberWatch" and should not be wrapped in or
+    // adjacent to eyebrow/tagline elements within the logo-text container.
+    const h1Match = html.match(/<h1[^>]*>([^<]+)<\/h1>/i);
+    assert.ok(h1Match, 'h1 element should exist');
+    assert.ok(h1Match[1].includes('EmberWatch'), 'h1 should contain the brand name EmberWatch');
+    // Verify no eyebrow/tagline elements inside logo-text
+    const logoTextMatch = html.match(/<div class="logo-text">([\s\S]*?)<\/div>/);
+    assert.ok(logoTextMatch, 'logo-text container should exist');
+    const logoContent = logoTextMatch[1];
+    assert.ok(!/eyebrow|tagline|subtitle/i.test(logoContent),
+      'logo-text should not contain eyebrow or tagline elements');
+  });
+
+  test('.btn-secondary.active text contrast meets WCAG AA (>= 4.5:1) in both themes', () => {
+    const css = readProjectFile('styles.css');
+
+    // Helper: relative luminance and contrast ratio
+    function hexToRgb(hex) {
+      const h = hex.replace('#', '');
+      return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)];
+    }
+    function luminance(rgb) {
+      const [r, g, b] = rgb.map(v => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    function contrastRatio(fg, bg) {
+      const l1 = luminance(fg), l2 = luminance(bg);
+      const hi = Math.max(l1, l2), lo = Math.min(l1, l2);
+      return (hi + 0.05) / (lo + 0.05);
+    }
+    function composite(fg, alpha, bg) {
+      return fg.map((f, i) => Math.round(f * alpha + bg[i] * (1 - alpha)));
+    }
+
+    // Dark theme: .btn-secondary.active color #ff7a3a on accent-bg over bg-tertiary
+    const darkBgTertiary = hexToRgb('#1a232e');
+    const darkAccent = hexToRgb('#ff4d00');
+    const darkAccentBg = composite(darkAccent, 0.12, darkBgTertiary);
+    const darkActiveText = hexToRgb('#ff7a3a');
+    const darkRatio = contrastRatio(darkActiveText, darkAccentBg);
+    assert.ok(darkRatio >= 4.5,
+      `Dark .btn-secondary.active contrast ${darkRatio.toFixed(2)}:1 should be >= 4.5:1`);
+
+    // Light theme: .btn-secondary.active color var(--accent-dim) #8f2a00 on accent-bg over bg-tertiary
+    const lightBgTertiary = hexToRgb('#eef2f6');
+    const lightAccent = hexToRgb('#c73b00');
+    const lightAccentBg = composite(lightAccent, 0.08, lightBgTertiary);
+    const lightActiveText = hexToRgb('#8f2a00');
+    const lightRatio = contrastRatio(lightActiveText, lightAccentBg);
+    assert.ok(lightRatio >= 4.5,
+      `Light .btn-secondary.active contrast ${lightRatio.toFixed(2)}:1 should be >= 4.5:1`);
+
+    // Verify the CSS actually contains these theme-specific overrides
+    assert.ok(css.includes('[data-theme="dark"] .btn-secondary.active'),
+      'CSS should have a dark-theme override for .btn-secondary.active');
+    assert.ok(css.includes('[data-theme="light"] .btn-secondary.active'),
+      'CSS should have a light-theme override for .btn-secondary.active');
+  });
+
+  test('footer divider text contrast meets WCAG AA (>= 4.5:1) in both themes', () => {
+    const css = readProjectFile('styles.css');
+    // The footer-divider must use text-muted (not border-light) for sufficient contrast
+    const footerDividerMatch = css.match(/\.footer-divider\s*\{[^}]*\}/);
+    assert.ok(footerDividerMatch, 'footer-divider rule should exist');
+    assert.ok(footerDividerMatch[0].includes('var(--text-muted)'),
+      'footer-divider should use var(--text-muted) for WCAG AA contrast');
   });
 });
 

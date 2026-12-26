@@ -10,7 +10,8 @@
 // ---------------------------------------------------------------------------
 // Anderson (1982) Fuel Models
 // Characteristic surface-area-to-volume ratio (sigma) is the load-weighted
-// dead fuel value, calibrated to produce realistic fire behavior.
+// mean across all fuel size classes (dead and live), calibrated to produce
+// realistic fire behavior.
 // ---------------------------------------------------------------------------
 
 export const FUEL_MODELS = {
@@ -103,7 +104,7 @@ function packingRatio(fuelModel) {
 
 /**
  * Characteristic surface-area-to-volume ratio (ft^-1).
- * Implements the standard Rothermel (1972) surface-area-weighted arithmetic
+ * Implements the standard Rothermel (1972) load-weighted arithmetic
  * mean across all fuel size classes (dead and live):
  *
  *   sigma_char = sum(w_i * sigma_i) / sum(w_i)
@@ -393,10 +394,15 @@ export function computeFireBehavior(params) {
 
   // --- Directional spread rates ---
   const headRosMMin = rosMMin;
-  // Backing ROS: fire spreading against wind/slope
-  const backingRosMMin = headRosMMin / (4 + lbRatio * 2);
-  // Flanking ROS
-  const flankRosMMin = headRosMMin * (1 - 1 / lbRatio) / 2;
+  // Backing and flanking ROS derived from the same double-ellipse model used
+  // by directionalRos(): with eccentricity e = sqrt(1 - 1/lb^2), the ellipse
+  // gives ROS(theta) = headRos * (1 - e) / (1 - e * cos(theta)).
+  //   Backing (theta = 180, cos = -1):  headRos * (1 - e) / (1 + e)
+  //   Flank   (theta = 90,  cos =  0):  headRos * (1 - e)
+  // For lb = 1 (isotropic, e = 0) all three equal headRos, as expected.
+  const lbEccentricity = Math.sqrt(1 - 1 / (lbRatio * lbRatio));
+  const backingRosMMin = headRosMMin * (1 - lbEccentricity) / (1 + lbEccentricity);
+  const flankRosMMin = headRosMMin * (1 - lbEccentricity);
 
   // --- Effective spread direction ---
   // Direction of the combined wind+slope vector sum. When both factors are

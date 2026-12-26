@@ -771,7 +771,7 @@ describe('characteristicSigma - Golden Validation', () => {
     assert.ok(Math.abs(sigma - 3500) < 1, `SHORT_GRASS sigma ${sigma} should be ~3500`);
   });
 
-  test('characteristicSigma is the surface-area-weighted arithmetic mean', () => {
+  test('characteristicSigma is the load-weighted arithmetic mean', () => {
     // Verify the formula: sigma = sum(w_i * sigma_i) / sum(w_i)
     for (const [id, fm] of Object.entries(FUEL_MODELS)) {
       const f = fm.fuelLoad;

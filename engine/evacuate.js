@@ -209,14 +209,13 @@ export function rankZonesByRisk(zones) {
  * @param {number} x - Cell X
  * @param {number} y - Cell Y
  * @param {Object} options
- * @param {number} options.fireCost - Cost multiplier for burning cells (default 1000)
  * @param {number} options.smokeCost - Cost multiplier per AQI severity level (default 5)
  * @param {number} options.baseCost - Base movement cost (default 1)
+ * @param {number} options.maxSafeAQI - AQI above which cells are impassable (default 150)
  * @returns {number} Movement cost (Infinity = impassable)
  */
 export function cellCost(grid, plume, x, y, options = {}) {
   const {
-    fireCost = 10000,
     smokeCost = 5,
     baseCost = 1,
     maxSafeAQI = 150,
