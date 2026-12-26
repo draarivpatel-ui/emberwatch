@@ -51,7 +51,7 @@ An interactive 2D cellular automata fire perimeter simulator ties these models t
 - **Interactive canvas simulation**: Click to ignite, draw firebreaks and retardant lines, watch fire spread with wind and slope bias; the UI slope slider is wired directly into the spread engine
 - **Real-time telemetry**: Burned area (hectares), containment percentage (BURNED cells excluded from containment lines), active burning cells, head fire ROS
 - **Gaussian smoke plume**: Downwind PM2.5 concentrations mapped to US EPA AQI categories with 6 continuous breakpoint levels (no gaps); emission rates scale with actual Rothermel fuel consumption (chaparral emits ~15x more PM2.5 than short grass per unit area); smoke travels in the same compass direction as the fire
-- **Physics-coupleved ML classifier**: 2-layer MLP with 5-member bootstrap ensemble trained at load time on 850 physics-generated scenarios (600 train / 250 held-out), with live class probabilities, ensemble uncertainty (95% CI), Brier score calibration, reliability bins, learned feature importances, and held-out accuracy/F1/Brier displayed in the UI alongside majority-class and distance-only rule baselines
+- **Physics-coupled ML classifier**: 2-layer MLP with 5-member bootstrap ensemble trained at load time on 850 physics-generated scenarios (600 train / 250 held-out), with live class probabilities, ensemble uncertainty (95% CI), Brier score calibration, reliability bins, learned feature importances, and held-out accuracy/F1/Brier displayed in the UI alongside majority-class and distance-only rule baselines
 - **Discrete road exit routing**: Dijkstra shortest-safe-path corridors with binary min-heap (O((V+E) log V)) to named road exit nodes (1-3 per scenario); single-exit neighborhoods genuinely lose their only route when it is threatened
 - **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
 - **6-step guided judge demo**: Narrated walkthrough from scenario load to situation report export
@@ -284,12 +284,12 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 | Test File | Tests | Coverage |
 |---|---|---|
-| `tests/rothermel.test.js` | 96 | Fuel models, ROS monotonicity (wind/slope/moisture), Byram intensity, flame length, directional ROS, input clamping, intermediate coefficients, standard mineral damping, characteristicSigma golden validation (Anderson/BehavePlus ranges), fuelConsumedKgM2 validation |
-| `tests/cellular.test.js` | 80 | Grid construction, bounds, state manipulation, line drawing, ignition, telemetry, PRNG determinism, fire spread, firebreak containment, BURNED exclusion from containment (regression), slope slider wiring, north/south fire direction |
-| `tests/plume.test.js` | 90 | PM2.5-to-AQI breakpoints, AQI gap regression, continuous bounds, dispersion, Gaussian plume, north/south smoke alignment, chaparral vs grass emission rate (regression) |
+| `tests/rothermel.test.js` | 91 | Fuel models, ROS monotonicity (wind/slope/moisture), Byram intensity, flame length, directional ROS, input clamping, intermediate coefficients, standard mineral damping, characteristicSigma golden validation (Anderson/BehavePlus ranges), fuelConsumedKgM2 validation |
+| `tests/cellular.test.js` | 79 | Grid construction, bounds, state manipulation, line drawing, ignition, telemetry, PRNG determinism, fire spread, firebreak containment, BURNED exclusion from containment (regression), slope slider wiring, north/south fire direction |
+| `tests/plume.test.js` | 89 | PM2.5-to-AQI breakpoints, AQI gap regression, continuous bounds, dispersion, Gaussian plume, north/south smoke alignment, chaparral vs grass emission rate (regression) |
 | `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing with min-heap, fire distance |
 | `tests/scenarios-export.test.js` | 88 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, PNW slope alignment, terrain, GeoJSON/CSV export, full pipeline integration |
-| `tests/ml-model.test.js` | 38 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
+| `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
 | `tests/project-files.test.js` | 13 | Service worker cache safety (v3), MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
