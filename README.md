@@ -5,7 +5,7 @@ Offline Wildfire Rothermel Spread, Smoke Plume & Evacuation Corridor Early-Warni
 A zero-backend, offline-first static web application for wildfire behavior modeling, smoke dispersion analysis, and evacuation corridor planning. Built for the AI for Humanity hackathon (https://ai-for-humanity.devpost.com/).
 
 **Live App:** https://aariv.xyz/emberwatch/
-**Demo Video:** https://youtu.be/rRSsRFPFhmM
+**Demo Video:** https://youtu.be/VSMvkkIkTKg
 **Repository:** https://github.com/draarivpatel-ui/emberwatch
 
 ---
@@ -396,7 +396,7 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 
 This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
-- **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent (Mistral Vibe, powered by Mistral AI) under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
+- **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
 - **Automated verification**: correctness claims rest on the 488-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 76.0%, macro F1 74.2%, Brier 0.3232) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.

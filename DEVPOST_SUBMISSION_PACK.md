@@ -13,7 +13,7 @@
 | **Project Name** | EmberWatch |
 | **Tagline** | Offline Wildfire Rothermel Spread, Smoke Plume & Evacuation Corridor Early-Warning Workbench |
 | **Live URL** | https://aariv.xyz/emberwatch/ |
-| **Demo Video** | https://youtu.be/rRSsRFPFhmM |
+| **Demo Video** | https://youtu.be/VSMvkkIkTKg |
 | **Repo URL** | https://github.com/draarivpatel-ui/emberwatch |
 | **Type** | Zero-backend, offline-first static web application |
 | **External Dependencies** | Zero (no CDNs, no runtime packages, no network calls) |
@@ -205,7 +205,7 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 
 ## Development Process
 
-- **Solo developer, AI-assisted**: a solo developer directed the project; engine modules, UI, and tests were drafted with an AI coding agent (Mistral Vibe, powered by Mistral AI) under the developer's direction, with all architecture, model selection, and final decisions made by the human developer.
+- **Solo developer, AI-assisted**: a solo developer directed the project; engine modules, UI, and tests were drafted with an AI coding agent under the developer's direction, with all architecture, model selection, and final decisions made by the human developer.
 - **Automated verification over manual claims**: correctness rests on the 488-test automated suite (`npm test`) and the `npm run check` validator, which enforce syntax, zero external URLs, determinism, path hygiene, and documentation constraints. Reported metrics (76.0% held-out accuracy, 74.2% macro F1, 0.3232 Brier) are measured values produced by the suite.
 - **Audit-driven iteration**: an independent model audit identified concrete weaknesses (decorative ML with linear labels presented as AI, hardcoded emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitle clutter); each fix ships with a regression test.
 - **Honest disclosure**: limitations of the synthetic training data and the model are stated explicitly in the UI, README, and this pack rather than overclaimed.
@@ -249,7 +249,7 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 **Developer:** draarivpatel-ui
 **GitHub:** https://github.com/draarivpatel-ui/emberwatch
 **Live Demo:** https://aariv.xyz/emberwatch/
-**Demo Video:** https://youtu.be/rRSsRFPFhmM
+**Demo Video:** https://youtu.be/VSMvkkIkTKg
 
 ---
 

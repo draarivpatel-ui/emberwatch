@@ -164,7 +164,7 @@ describe('Documentation Constraints', () => {
     for (const doc of ['README.md', 'DEVPOST_SUBMISSION_PACK.md']) {
       const content = readProjectFile(doc);
       assert.ok(content.includes('https://aariv.xyz/emberwatch/'), `${doc} should include the live URL`);
-      assert.ok(content.includes('https://youtu.be/rRSsRFPFhmM'), `${doc} should include the demo video URL`);
+      assert.ok(content.includes('https://youtu.be/VSMvkkIkTKg'), `${doc} should include the demo video URL`);
     }
   });
 });
