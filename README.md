@@ -18,7 +18,7 @@ A zero-backend, offline-first static web application for wildfire behavior model
 - [Smoke Plume and AQI Model](#smoke-plume-and-aqi-model)
 - [Evacuation Urgency ML Model](#evacuation-urgency-ml-model)
 - [Regional Scenarios](#regional-scenarios)
-- [Guided Judge Demo](#guided-judge-demo)
+- [Show Me](#show-me)
 - [Installation and Usage](#installation-and-usage)
 - [Testing](#testing)
 - [Project Structure](#project-structure)
@@ -54,9 +54,9 @@ An interactive 2D cellular automata fire perimeter simulator ties these models t
 - **Physics-coupled ML classifier**: 2-layer MLP with 5-member bootstrap ensemble trained at load time on 850 physics-generated scenarios (600 train / 250 held-out), with live class probabilities, ensemble uncertainty (95% CI), Brier score calibration, reliability bins, learned feature importances, and held-out accuracy/F1/Brier displayed in the UI alongside majority-class and distance-only rule baselines
 - **Discrete road exit routing**: Dijkstra shortest-safe-path corridors with binary min-heap (O((V+E) log V)) to named road exit nodes (1-3 per scenario); single-exit neighborhoods genuinely lose their only route when it is threatened
 - **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
-- **6-step guided judge demo**: Narrated walkthrough from scenario load to situation report export
+- **6-step Show me tour**: Narrated walkthrough from scenario load to situation report export
 - **Export formats**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins), CSV (telemetry, fire behavior, zone risk), JSON (full situation report)
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v3); fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v4); fully functional without network
 - **Light and dark themes**: Emergency-operations editorial UI, responsive at 390px and 1280px
 - **Zero external URLs**: No CDNs, no external fonts, no analytics, no network calls
 
@@ -234,9 +234,9 @@ Wind-driven fire threatening a wildland-urban interface suburb with limited egre
 
 ---
 
-## Guided Judge Demo
+## Show Me
 
-A 6-step narrated walkthrough designed for hackathon judging:
+A 6-step narrated walkthrough. Click the Show me button in the header or the Show me button in the tour panel to begin:
 
 1. **Load Scenario**: Select and load a regional scenario with terrain, fuel, and community data
 2. **Fire Behavior Analysis**: Rothermel model computes ROS, Byram intensity, and flame length
@@ -319,7 +319,7 @@ emberwatch/
   index.html                   # Main application shell
   app.js                       # UI wiring, canvas rendering, interactions
   styles.css                   # Emergency-ops editorial UI (light + dark)
-  sw.js                        # Offline service worker (emberwatch-v3 cache)
+  sw.js                        # Offline service worker (emberwatch-v4 cache)
   check.js                     # Syntax + URL + determinism + docs validator
   package.json                 # npm test / npm run check scripts
   LICENSE                      # MIT License

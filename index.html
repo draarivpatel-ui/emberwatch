@@ -22,11 +22,11 @@
           </svg>
           <div class="logo-text">
             <span class="logo-name">EmberWatch</span>
-            <span class="logo-tag">Wildfire Early-Warning Workbench</span>
           </div>
         </div>
       </div>
       <div class="header-right">
+        <button class="btn btn-primary btn-show-me" id="btn-show-me" title="Take a quick guided tour">Show me</button>
         <span class="offline-badge" id="offline-badge">
           <span class="offline-dot"></span>
           <span id="offline-text">Offline Ready</span>
@@ -206,6 +206,11 @@
       <!-- ---------- CENTER: Map + Charts ---------- -->
       <section class="center">
 
+        <!-- Live Verdict Strip -->
+        <div class="verdict-strip" id="verdict-strip" role="status" aria-live="polite">
+          <span class="verdict-text" id="verdict-text">Analyzing current conditions...</span>
+        </div>
+
         <!-- Map Toolbar -->
         <div class="map-toolbar">
           <div class="map-toolbar-left">
@@ -276,17 +281,17 @@
         <!-- Guided Demo Panel -->
         <div class="demo-panel" id="demo-panel">
           <div class="demo-header">
-            <h3 class="demo-title">Guided Judge Demo</h3>
+            <h3 class="demo-title">Show Me</h3>
             <span class="demo-step-indicator" id="demo-step-indicator">Step 1 of 6</span>
           </div>
           <div class="demo-content">
             <div class="demo-step-title" id="demo-step-title">Load Scenario</div>
-            <p class="demo-step-desc" id="demo-step-desc">Select a scenario and click Begin Demo.</p>
+            <p class="demo-step-desc" id="demo-step-desc">Click Show me for a quick guided tour of what EmberWatch can do.</p>
             <p class="demo-narration" id="demo-narration"></p>
           </div>
           <div class="demo-controls">
             <button class="btn btn-secondary" id="btn-demo-prev" disabled>Previous</button>
-            <button class="btn btn-primary" id="btn-demo-next">Begin Demo</button>
+            <button class="btn btn-primary" id="btn-demo-next">Show me</button>
             <button class="btn btn-secondary" id="btn-demo-exit" style="display:none">Exit Demo</button>
           </div>
           <div class="demo-progress">

@@ -318,6 +318,9 @@ function computeAndDisplayFireBehavior() {
   // Update intensity chart
   renderIntensityChart(fb);
 
+  // Update verdict strip
+  updateVerdictStrip();
+
   return fb;
 }
 
@@ -414,6 +417,60 @@ function computeZoneRisks() {
   state.zones = rankZonesByRisk(zones);
   updateZoneList();
   updateMLPanel();
+  updateVerdictStrip();
+}
+
+// ---------------------------------------------------------------------------
+// Live Verdict Strip
+// ---------------------------------------------------------------------------
+
+function updateVerdictStrip() {
+  const el = $('verdict-text');
+  if (!el) return;
+
+  const fb = state.fireBehavior;
+  const topZone = state.zones[0];
+
+  if (!fb || !topZone || !topZone.risk) {
+    el.textContent = 'Analyzing current conditions...';
+    return;
+  }
+
+  // Fire spread risk from Rothermel outputs
+  const ros = fb.headRosMMin;
+  const severity = fb.severityClass.replace(/_/g, ' ').toLowerCase();
+
+  // Evacuation lead time: distance to nearest fire divided by head ROS
+  const distM = topZone.distanceToFireM;
+  let leadTimeStr;
+  if (!isFinite(distM) || distM >= 99999) {
+    leadTimeStr = 'no fire nearby yet';
+  } else if (ros <= 0) {
+    leadTimeStr = 'fire not spreading';
+  } else {
+    const mins = distM / ros;
+    leadTimeStr = mins >= 60
+      ? `about ${Math.round(mins / 60)} hr out`
+      : `about ${Math.max(1, Math.round(mins))} min out`;
+  }
+
+  // Route status
+  const routeCount = topZone.safeRouteCount;
+  const routeStr = routeCount <= 0
+    ? 'no safe route'
+    : routeCount === 1
+      ? '1 safe route'
+      : `${routeCount} safe routes`;
+
+  // MLP ensemble prediction
+  const predicted = topZone.risk.predictedClass;
+  const prob = topZone.risk.probabilities?.[predicted] || 0;
+  const probPct = Math.round(prob * 100);
+
+  el.textContent =
+    `Fire spread risk is ${severity} at ${ros.toFixed(1)} m/min; ` +
+    `${topZone.name} is ${leadTimeStr} with ${routeStr}; ` +
+    `the ML ensemble predicts ${predicted} at ${probPct}% confidence.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1189,6 +1246,7 @@ function stepSimulation() {
   if (state.grid.tick % 3 === 0) {
     computePlume();
     computeZoneRisks();
+    updateVerdictStrip();
   }
 
   render();
@@ -1370,6 +1428,7 @@ function computeRoutes() {
   }
 
   updateRouteList();
+  updateVerdictStrip();
   render();
   toast(`Computed ${state.routes.length} evacuation routes`, 'success');
 }
@@ -1391,7 +1450,7 @@ function updateDemoPanel() {
   $('btn-demo-prev').disabled = state.demoStep === 0;
 
   if (state.demoStep === 0 && !state.demoActive) {
-    $('btn-demo-next').textContent = 'Begin Demo';
+    $('btn-demo-next').textContent = 'Show me';
   } else if (state.demoStep === state.demoSteps.length - 1) {
     $('btn-demo-next').textContent = 'Finish';
   } else {
@@ -1416,7 +1475,7 @@ function demoNext() {
   } else {
     // Demo complete
     state.demoActive = false;
-    toast('Guided demo complete. Export a report to finish.', 'success');
+    toast('Tour complete. Export a report to finish.', 'success');
     updateDemoPanel();
   }
 }
@@ -1432,6 +1491,18 @@ function demoExit() {
   state.demoActive = false;
   state.demoStep = 0;
   updateDemoPanel();
+}
+
+function showMe() {
+  // Scroll the demo panel into view
+  const panel = $('demo-panel');
+  if (panel) {
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  // If the demo has not started yet, begin it
+  if (!state.demoActive && state.demoStep === 0) {
+    demoNext();
+  }
 }
 
 function executeDemoStep(stepIdx) {
@@ -1698,6 +1769,9 @@ function bindEvents() {
   $('btn-demo-next').addEventListener('click', demoNext);
   $('btn-demo-prev').addEventListener('click', demoPrev);
   $('btn-demo-exit').addEventListener('click', demoExit);
+
+  // Header Show me button
+  $('btn-show-me').addEventListener('click', showMe);
 
   // Resize
   window.addEventListener('resize', resizeCanvas);

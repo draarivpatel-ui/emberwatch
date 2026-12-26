@@ -38,11 +38,12 @@ function collectFiles(dir, extensions) {
 describe('Service Worker', () => {
   const sw = readProjectFile('sw.js');
 
-  test('cache name is bumped to v3', () => {
-    assert.ok(sw.includes("'emberwatch-v3'") || sw.includes('"emberwatch-v3"'),
-      'sw.js should use cache name emberwatch-v3');
+  test('cache name is bumped to v4', () => {
+    assert.ok(sw.includes("'emberwatch-v4'") || sw.includes('"emberwatch-v4"'),
+      'sw.js should use cache name emberwatch-v4');
     assert.ok(!sw.includes('emberwatch-v1'), 'old v1 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v2'), 'old v2 cache name should be gone');
+    assert.ok(!sw.includes('emberwatch-v3'), 'old v3 cache name should be gone');
   });
 
   test('activation only deletes caches with the emberwatch- prefix', () => {

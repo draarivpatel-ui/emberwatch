@@ -8,7 +8,7 @@
  */
 
 const CACHE_PREFIX = 'emberwatch-';
-const CACHE_NAME = 'emberwatch-v3';
+const CACHE_NAME = 'emberwatch-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -47,24 +47,26 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Fetch: cache-first, fall back to network
+// Fetch: cache-first (scoped to this app's cache only), fall back to network
 self.addEventListener('fetch', (event) => {
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        // Cache successful same-origin responses
-        if (response.ok && event.request.url.startsWith(self.location.origin)) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      }).catch(() => {
-        // Offline fallback for navigation requests
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
-        return new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          // Cache successful same-origin responses
+          if (response.ok && event.request.url.startsWith(self.location.origin)) {
+            const clone = response.clone();
+            cache.put(event.request, clone);
+          }
+          return response;
+        }).catch(() => {
+          // Offline fallback for navigation requests
+          if (event.request.mode === 'navigate') {
+            return cache.match('./index.html');
+          }
+          return new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
+        });
       });
     })
   );
