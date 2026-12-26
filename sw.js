@@ -8,7 +8,7 @@
  */
 
 const CACHE_PREFIX = 'emberwatch-';
-const CACHE_NAME = 'emberwatch-v4';
+const CACHE_NAME = 'emberwatch-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -54,8 +54,16 @@ self.addEventListener('fetch', (event) => {
       return cache.match(event.request).then((cached) => {
         if (cached) return cached;
         return fetch(event.request).then((response) => {
-          // Cache successful same-origin responses
-          if (response.ok && event.request.url.startsWith(self.location.origin)) {
+          // Cache successful same-origin responses.
+          // Use URL parsing for the origin check: a string prefix match can be
+          // fooled by a hostile domain that shares the origin as a substring.
+          let isSameOrigin = false;
+          try {
+            isSameOrigin = new URL(event.request.url).origin === self.location.origin;
+          } catch {
+            isSameOrigin = false;
+          }
+          if (response.ok && isSameOrigin) {
             const clone = response.clone();
             cache.put(event.request, clone);
           }

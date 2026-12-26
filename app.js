@@ -144,9 +144,32 @@ function init() {
   bindEvents();
   loadScenario(state.scenarioId);
   resizeCanvas();
+  observeCanvasContainer();
   render();
   registerServiceWorker();
   updateOfflineStatus();
+}
+
+// ---------------------------------------------------------------------------
+// HTML Escaping (XSS prevention for innerHTML templates)
+// ---------------------------------------------------------------------------
+
+/**
+ * Escape a string for safe interpolation into innerHTML.
+ * Prevents XSS when dynamic values (zone names, labels, etc.) are embedded
+ * in template literals assigned to innerHTML.
+ *
+ * @param {*} s - Value to escape
+ * @returns {string} HTML-escaped string
+ */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[c]));
 }
 
 // ---------------------------------------------------------------------------
@@ -545,7 +568,7 @@ function updateZoneList() {
     const r = zone.risk;
     const features = Object.values(r.features).map(f => `
       <div class="zone-feature-row">
-        <span style="min-width:80px">${f.label}</span>
+        <span style="min-width:80px">${escapeHtml(f.label)}</span>
         <div class="zone-feature-bar">
           <div class="zone-feature-bar-fill" style="width:${f.value * 100}%"></div>
         </div>
@@ -553,16 +576,17 @@ function updateZoneList() {
       </div>
     `).join('');
 
+    const zoneTypeName = ZONE_TYPES[zone.type]?.name || zone.type;
     return `
-      <div class="zone-card priority-${r.priority}" data-zone-idx="${idx}">
+      <div class="zone-card priority-${escapeHtml(r.priority)}" data-zone-idx="${idx}">
         <div class="zone-card-header">
-          <span class="zone-name">${zone.name}</span>
-          <span class="zone-score priority-${r.priority}">${r.score}</span>
+          <span class="zone-name">${escapeHtml(zone.name)}</span>
+          <span class="zone-score priority-${escapeHtml(r.priority)}">${escapeHtml(r.score)}</span>
         </div>
         <div class="zone-meta">
-          <span class="zone-priority-badge priority-${r.priority}">${r.priority}</span>
-          <span>${ZONE_TYPES[zone.type]?.name || zone.type}</span>
-          <span>AQI ${zone.aqi}</span>
+          <span class="zone-priority-badge priority-${escapeHtml(r.priority)}">${escapeHtml(r.priority)}</span>
+          <span>${escapeHtml(zoneTypeName)}</span>
+          <span>AQI ${escapeHtml(zone.aqi)}</span>
         </div>
         <div class="zone-features">${features}</div>
       </div>
@@ -592,10 +616,11 @@ function updateRouteList() {
   container.innerHTML = state.routes.map((route, idx) => {
     const status = route.totalCost < 50 ? 'safe' : route.totalCost < 200 ? 'caution' : 'blocked';
     const statusLabel = status === 'safe' ? 'SAFE' : status === 'caution' ? 'CAUTION' : 'HAZARD';
+    const targetName = route.target?.name || 'Exit';
     return `
       <div class="route-item">
         <div class="route-header">
-          <span class="route-name">Route ${idx + 1}: ${route.target?.name || 'Exit'}</span>
+          <span class="route-name">Route ${idx + 1}: ${escapeHtml(targetName)}</span>
           <span class="route-status ${status}">${statusLabel}</span>
         </div>
         <div class="route-meta">
@@ -616,13 +641,13 @@ function buildWeightsList() {
   container.innerHTML = weights.map(w => `
     <div class="weight-item">
       <div class="weight-header">
-        <span class="weight-label">${w.label}</span>
+        <span class="weight-label">${escapeHtml(w.label)}</span>
         <span class="weight-value">${(w.weight * 100).toFixed(1)}%</span>
       </div>
       <div class="weight-bar">
         <div class="weight-bar-fill" style="width:${(w.weight / maxWeight) * 100}%"></div>
       </div>
-      <span class="weight-desc">${w.description}</span>
+      <span class="weight-desc">${escapeHtml(w.description)}</span>
     </div>
   `).join('');
 }
@@ -689,7 +714,7 @@ function buildMLPanel() {
     impEl.innerHTML = FEATURE_NAMES.map(name => `
       <div class="weight-item">
         <div class="weight-header">
-          <span class="weight-label">${FEATURE_LABELS[name]}</span>
+          <span class="weight-label">${escapeHtml(FEATURE_LABELS[name])}</span>
           <span class="weight-value">${(model.importances[name] * 100).toFixed(1)}%</span>
         </div>
         <div class="weight-bar">
@@ -702,7 +727,7 @@ function buildMLPanel() {
   // Synthetic-data limits
   const limitsEl = $('ml-limits');
   if (limitsEl) {
-    limitsEl.innerHTML = `<ul class="ml-limits-list">${MODEL_CARD.limitations.map(l => `<li>${l}</li>`).join('')}</ul>`;
+    limitsEl.innerHTML = `<ul class="ml-limits-list">${MODEL_CARD.limitations.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`;
   }
 }
 
@@ -722,7 +747,7 @@ function updateMLPanel() {
     const isPredicted = cls === zone.risk.predictedClass;
     return `
       <div class="zone-feature-row">
-        <span style="min-width:80px">${cls}${isPredicted ? ' *' : ''}</span>
+        <span style="min-width:80px">${escapeHtml(cls)}${isPredicted ? ' *' : ''}</span>
         <div class="zone-feature-bar">
           <div class="zone-feature-bar-fill" style="width:${p * 100}%"></div>
         </div>
@@ -735,7 +760,7 @@ function updateMLPanel() {
   const uncStr = unc ? `CI95: [${(unc.ci95Low * 100).toFixed(0)}%, ${(unc.ci95High * 100).toFixed(0)}%]` : '';
 
   container.innerHTML = `
-    <p class="ml-zone-label">${zone.name} (* = predicted) ${uncStr}</p>
+    <p class="ml-zone-label">${escapeHtml(zone.name)} (* = predicted) ${uncStr}</p>
     ${rows}
   `;
 }
@@ -746,7 +771,7 @@ function buildAQIReference() {
     <div class="aqi-ref-row">
       <span class="aqi-ref-swatch" style="background:${aqiColor(bp.aqiLow)}"></span>
       <span class="aqi-ref-range">${bp.aqiLow}-${bp.aqiHigh}</span>
-      <span class="aqi-ref-category">${bp.category}</span>
+      <span class="aqi-ref-category">${escapeHtml(bp.category)}</span>
     </div>
   `).join('');
 }
@@ -756,26 +781,50 @@ function buildAQIReference() {
 // ---------------------------------------------------------------------------
 
 function resizeCanvas() {
-  const container = state.canvas.parentElement;
-  const rect = container.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
+  // Defer to the next animation frame so CSS grid/flex layout has resolved
+  // before we measure the container. On desktop the .main grid uses min-height:0
+  // with flex:1, and getBoundingClientRect() can return 0x0 if called before
+  // the browser has completed layout.
+  requestAnimationFrame(() => {
+    const container = state.canvas.parentElement;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
 
-  state.canvas.width = rect.width * dpr;
-  state.canvas.height = rect.height * dpr;
-  state.canvas.style.width = `${rect.width}px`;
-  state.canvas.style.height = `${rect.height}px`;
+    // Guard against zero or near-zero dimensions (layout not yet resolved).
+    // Retry on the next frame rather than sizing the canvas to 0x0.
+    if (rect.width < 50 || rect.height < 50) {
+      requestAnimationFrame(resizeCanvas);
+      return;
+    }
 
-  state.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const dpr = window.devicePixelRatio || 1;
 
-  if (state.grid) {
-    const scaleX = rect.width / state.grid.width;
-    const scaleY = rect.height / state.grid.height;
-    state.cellPixelSize = Math.max(2, Math.floor(Math.min(scaleX, scaleY)));
-    state.canvasOffsetX = Math.floor((rect.width - state.cellPixelSize * state.grid.width) / 2);
-    state.canvasOffsetY = Math.floor((rect.height - state.cellPixelSize * state.grid.height) / 2);
-  }
+    state.canvas.width = Math.round(rect.width * dpr);
+    state.canvas.height = Math.round(rect.height * dpr);
+    state.canvas.style.width = `${rect.width}px`;
+    state.canvas.style.height = `${rect.height}px`;
 
-  render();
+    state.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (state.grid) {
+      const scaleX = rect.width / state.grid.width;
+      const scaleY = rect.height / state.grid.height;
+      state.cellPixelSize = Math.max(2, Math.floor(Math.min(scaleX, scaleY)));
+      state.canvasOffsetX = Math.floor((rect.width - state.cellPixelSize * state.grid.width) / 2);
+      state.canvasOffsetY = Math.floor((rect.height - state.cellPixelSize * state.grid.height) / 2);
+    }
+
+    render();
+  });
+}
+
+function observeCanvasContainer() {
+  const container = state.canvas?.parentElement;
+  if (!container || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => {
+    resizeCanvas();
+  });
+  observer.observe(container);
 }
 
 function render() {

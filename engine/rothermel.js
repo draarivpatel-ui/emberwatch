@@ -311,18 +311,29 @@ export function computeFireBehavior(params) {
   const slopeRad = slope * Math.PI / 180;
   const phiSlope = slopeFactor(slopeRad, beta);
 
-  // --- Combined wind + slope factor ---
+  // --- Combined wind + slope factor (vector addition per Andrews 2018) ---
   // Wind direction is meteorological: direction wind comes FROM.
   // Fire spreads in the direction wind blows TOWARD = (from + 180) % 360.
   // Slope aspect is the direction the slope FACES (downhill).
   // Fire spreads UPHILL = (aspect + 180) % 360.
+  // The wind and slope factors are combined as vectors: each contributes a
+  // vector whose magnitude is its phi factor and whose direction is the
+  // spread direction it drives. The effective phi_E is the magnitude of the
+  // vector sum. Aligned wind+slope add; opposed wind+slope partially cancel;
+  // crosswind slope still contributes. This replaces the previous clamped
+  // scalar cosine which zeroed the slope contribution entirely when wind and
+  // slope were more than 90 degrees apart.
   const windTowardDeg = (windDirectionDeg + 180) % 360;
   const slopeUphillDeg = (slopeAspectDeg + 180) % 360;
   const windDirRad = windTowardDeg * Math.PI / 180;
   const slopeDirRad = slopeUphillDeg * Math.PI / 180;
-  const angleDiff = Math.abs(windDirRad - slopeDirRad);
-  const alignmentFactor = Math.max(0, Math.cos(angleDiff));
-  const phiE = phiWind + phiSlope * alignmentFactor;
+  const windVectorX = phiWind * Math.cos(windDirRad);
+  const windVectorY = phiWind * Math.sin(windDirRad);
+  const slopeVectorX = phiSlope * Math.cos(slopeDirRad);
+  const slopeVectorY = phiSlope * Math.sin(slopeDirRad);
+  const combinedX = windVectorX + slopeVectorX;
+  const combinedY = windVectorY + slopeVectorY;
+  const phiE = Math.sqrt(combinedX * combinedX + combinedY * combinedY);
 
   // --- Reaction velocity ---
   const gamma = reactionVelocity(sigma, beta, betaOp);
@@ -345,8 +356,11 @@ export function computeFireBehavior(params) {
     rosFtMin = (reactionIntensity * xi * (1 + phiE)) / heatSink;
   }
 
-  // Clamp to physical range (0 to 500 ft/min ~ 152 m/min)
-  rosFtMin = Math.max(0, Math.min(rosFtMin, 500));
+  // Clamp to physical range (0 to 800 ft/min ~ 244 m/min).
+  // The 800 ft/min ceiling accommodates extreme wind-driven fire behavior
+  // (e.g. Santa Ana chaparral fires) while still bounding the model output
+  // to physically plausible surface-fire spread rates.
+  rosFtMin = Math.max(0, Math.min(rosFtMin, 800));
 
   // Convert to m/min and m/s
   const rosMMin = rosFtMin * FT_TO_M;
@@ -385,13 +399,15 @@ export function computeFireBehavior(params) {
   const flankRosMMin = headRosMMin * (1 - 1 / lbRatio) / 2;
 
   // --- Effective spread direction ---
-  // Vector sum of wind-driven and slope-driven spread directions
-  const windWeight = 1 + phiWind;
-  const slopeWeight = phiSlope * alignmentFactor;
-  const effectiveDirRad = Math.atan2(
-    Math.sin(windDirRad) * windWeight + Math.sin(slopeDirRad) * slopeWeight,
-    Math.cos(windDirRad) * windWeight + Math.cos(slopeDirRad) * slopeWeight
-  );
+  // Direction of the combined wind+slope vector sum. When both factors are
+  // zero (no wind, no slope), spread is isotropic; fall back to the wind
+  // toward direction for a deterministic result.
+  let effectiveDirRad;
+  if (phiE < 1e-10) {
+    effectiveDirRad = windDirRad;
+  } else {
+    effectiveDirRad = Math.atan2(combinedY, combinedX);
+  }
   let effectiveDirDeg = effectiveDirRad * 180 / Math.PI;
   if (effectiveDirDeg < 0) effectiveDirDeg += 360;
 

@@ -56,7 +56,7 @@ An interactive 2D cellular automata fire perimeter simulator ties these models t
 - **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
 - **6-step Show me tour**: Narrated walkthrough from scenario load to situation report export
 - **Export formats**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins), CSV (telemetry, fire behavior, zone risk), JSON (full situation report)
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v4); fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v5); fully functional without network
 - **Light and dark themes**: Emergency-operations editorial UI, responsive at 390px and 1280px
 - **Zero external URLs**: No CDNs, no external fonts, no analytics, no network calls
 
@@ -174,14 +174,14 @@ Evacuation priority is scored by a real machine learning model, not hand-set wei
 
 | Metric | MLP Ensemble | Majority Class | Distance-Only Rule |
 |---|---|---|---|
-| Accuracy | 76.0% | 44.8% | 50.4% |
-| Macro F1 | 74.2% | 15.5% | 44.8% |
-| Brier Score | 0.3232 | 1.1040 | 0.9920 |
-| ECE | 0.0225 | - | - |
+| Accuracy | 74.0% | 44.4% | 49.6% |
+| Macro F1 | 70.8% | 15.4% | 44.5% |
+| Brier Score | 0.3473 | 1.1120 | 1.0080 |
+| ECE | 0.0394 | - | - |
 
-The model genuinely outperforms BOTH baselines on all three metrics (accuracy, macro F1, Brier score). Per-class F1: MONITOR 84.6%, PREPARE 66.3%, EVACUATE 58.6%, IMMEDIATE 87.5%.
+The model genuinely outperforms BOTH baselines on all three metrics (accuracy, macro F1, Brier score). Per-class F1: MONITOR 83.8%, PREPARE 65.4%, EVACUATE 50.0%, IMMEDIATE 84.0%.
 
-**Calibration**: Brier score 0.3232 (lower is better; majority baseline 1.1040). Expected Calibration Error 0.0225 across 5 reliability bins. The UI displays the full model vs baseline comparison table and reliability data.
+**Calibration**: Brier score 0.3473 (lower is better; majority baseline 1.1120). Expected Calibration Error 0.0394 across 5 reliability bins. The UI displays the full model vs baseline comparison table and reliability data.
 
 **Uncertainty quantification**: each prediction includes a 95% confidence interval from the 5-member bootstrap ensemble. Extreme inputs (very close fire, maximum route loss) produce tight intervals (std < 0.01); ambiguous middle-ground inputs produce wider intervals (std up to 0.05+), correctly signaling lower confidence.
 
@@ -189,11 +189,11 @@ The model genuinely outperforms BOTH baselines on all three metrics (accuracy, m
 
 | Feature | Learned Importance |
 |---|---|
-| Fire Proximity | 35.7% |
-| Route Availability | 26.0% |
-| Smoke Severity | 17.0% |
+| Fire Proximity | 35.2% |
+| Route Availability | 26.7% |
+| Smoke Severity | 17.1% |
 | Zone Vulnerability | 11.9% |
-| Population Density | 9.3% |
+| Population Density | 9.1% |
 
 These importances are learned from data, not hand-set. The UI displays them live, along with the model's per-zone class probabilities, ensemble uncertainty intervals, the held-out metrics and baseline comparison above, and the synthetic-data limitations.
 
@@ -218,19 +218,19 @@ Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with a **
 
 ### 1. California Chaparral - Santa Ana Winds
 
-Wind-driven chaparral fire under extreme Santa Ana conditions. 45 mph northeast winds, 4% fuel moisture, 25-degree slopes. Computed ROS: 152.4 m/min. Based on conditions similar to the 2017 Thomas Fire. Tests extreme wind-driven fire behavior and rapid evacuation corridor compromise. The Canyon Ridge Drive single-exit neighborhood is served by exactly one road exit.
+Wind-driven chaparral fire under extreme Santa Ana conditions. 30 mph northeast winds, 4% fuel moisture, 25-degree slopes. Computed ROS: 198.3 m/min. Based on conditions similar to the 2017 Thomas Fire. Tests extreme wind-driven fire behavior and rapid evacuation corridor compromise. The Canyon Ridge Drive single-exit neighborhood is served by exactly one road exit.
 
 ### 2. Midwest Grassfire - Cold Front
 
-Fast-moving grassfire under dry cold front conditions. 25 mph southerly winds, cured short grass fuels. Computed ROS: 78.0 m/min. Based on historic Great Plains grassfires. Demonstrates how fuel model selection dramatically changes predicted fire behavior. Demo narration cites the actual computed spread rate, verified by a regression test.
+Fast-moving grassfire under dry cold front conditions. 25 mph southerly winds, cured short grass fuels. Computed ROS: 78.7 m/min. Based on historic Great Plains grassfires. Demonstrates how fuel model selection dramatically changes predicted fire behavior. Demo narration cites the actual computed spread rate, verified by a regression test.
 
 ### 3. Pacific NW Timber Ridge
 
-Slope-driven fire in dense timber litter on steep Cascades terrain. Computed ROS: 10.7 m/min at preset conditions. The slope preset's uphill direction is aligned with the wind-driven spread direction, so raising the slope slider from 0 to 30 to 60 degrees clearly increases the computed spread rate (verified by regression tests). Stable atmospheric conditions trap smoke in river valleys. Based on the 2020 Oregon Labor Day fires.
+Slope-driven fire in dense timber litter on steep Cascades terrain. Computed ROS: 10.7 m/min at preset conditions. The slope preset's uphill direction is aligned with the wind-driven spread direction. Raising the slope slider from 0 to 30 to 60 degrees clearly increases the computed spread rate on all four scenarios (verified by regression tests). Stable atmospheric conditions trap smoke in river valleys. Based on the 2020 Oregon Labor Day fires.
 
 ### 4. WUI Suburb - Single-Exit Neighborhood
 
-Wind-driven fire threatening a wildland-urban interface suburb with limited egress. 55 mph winds, single-exit road serving 400 homes. Computed ROS: 152.4 m/min. Based on the 2021 Marshall Fire (Colorado). The Summit Drive neighborhood is served by exactly one of the scenario's two road exits; when that exit is threatened the trained classifier flags the zone IMMEDIATE (verified by a regression test).
+Wind-driven fire threatening a wildland-urban interface suburb with limited egress. 35 mph winds, single-exit road serving 400 homes. Computed ROS: 194.4 m/min. Based on the 2021 Marshall Fire (Colorado). The Summit Drive neighborhood is served by exactly one of the scenario's two road exits; when that exit is threatened the trained classifier flags the zone IMMEDIATE (verified by a regression test).
 
 ---
 
@@ -280,7 +280,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 ## Testing
 
-**488 deterministic unit tests** across 7 test files, all passing:
+**509 deterministic unit tests** across 7 test files, all passing:
 
 | Test File | Tests | Coverage |
 |---|---|---|
@@ -288,9 +288,9 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/cellular.test.js` | 79 | Grid construction, bounds, state manipulation, line drawing, ignition, telemetry, PRNG determinism, fire spread, firebreak containment, BURNED exclusion from containment (regression), slope slider wiring, north/south fire direction |
 | `tests/plume.test.js` | 89 | PM2.5-to-AQI breakpoints, AQI gap regression, continuous bounds, dispersion, Gaussian plume, north/south smoke alignment, chaparral vs grass emission rate (regression) |
 | `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing with min-heap, fire distance |
-| `tests/scenarios-export.test.js` | 88 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, PNW slope alignment, terrain, GeoJSON/CSV export, full pipeline integration |
+| `tests/scenarios-export.test.js` | 109 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, slope slider sensitivity across all 4 scenarios, vector wind+slope combination, CSV formula injection and RFC 4180 sanitization, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
-| `tests/project-files.test.js` | 13 | Service worker cache safety (v4), MIT license, .nojekyll, determinism and path constraints, documentation constraints |
+| `tests/project-files.test.js` | 13 | Service worker cache safety (v5), MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
 
@@ -319,7 +319,7 @@ emberwatch/
   index.html                   # Main application shell
   app.js                       # UI wiring, canvas rendering, interactions
   styles.css                   # Emergency-ops editorial UI (light + dark)
-  sw.js                        # Offline service worker (emberwatch-v4 cache)
+  sw.js                        # Offline service worker (emberwatch-v5 cache)
   check.js                     # Syntax + URL + determinism + docs validator
   package.json                 # npm test / npm run check scripts
   LICENSE                      # MIT License
@@ -382,9 +382,9 @@ All computations are deterministic. The cellular automata uses a seeded mulberry
 
 EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. We document its limits explicitly:
 
-- **False-negative risk**: under-predicting evacuation urgency is the dangerous failure mode. The model's held-out per-class F1 for IMMEDIATE is 87.5%, meaning roughly 1 in 8 truly-IMMEDIATE synthetic cases is missed. Real incident command must never rely on this score alone.
+- **False-negative risk**: under-predicting evacuation urgency is the dangerous failure mode. The model's held-out per-class F1 for IMMEDIATE is 84.0%, meaning roughly 1 in 6 truly-IMMEDIATE synthetic cases is missed. Real incident command must never rely on this score alone.
 - **Synthetic-training bias**: the model is trained on 850 synthetic scenarios labeled by coupled physics simulations, not on real evacuation records. The physics models are simplified representations. Real-world accuracy is unknown and likely lower, and rare but critical combinations of fire behavior and road topology may be under-represented.
-- **Calibration awareness**: Brier score 0.3232 and ECE 0.0225 indicate reasonable but imperfect calibration. The 5-member bootstrap ensemble provides per-prediction uncertainty intervals so users can identify low-confidence predictions.
+- **Calibration awareness**: Brier score 0.3473 and ECE 0.0394 indicate reasonable but imperfect calibration. The 5-member bootstrap ensemble provides per-prediction uncertainty intervals so users can identify low-confidence predictions.
 - **Human in the loop**: a human decision-maker must remain in the loop for every evacuation decision. The model's probabilities, uncertainty intervals, and attribution breakdown are decision support, not decision authority.
 - **Never replaces official orders**: EmberWatch output must never replace or delay official evacuation orders from local authorities, fire agencies, or emergency management.
 - **Explainability**: every score ships with live class probabilities, ensemble uncertainty intervals, and a per-feature attribution breakdown so users can inspect why a zone received its priority.
@@ -397,9 +397,9 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
 - **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
-- **Automated verification**: correctness claims rest on the 488-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
+- **Automated verification**: correctness claims rest on the 509-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
-- **Honest documentation**: metrics reported here (held-out accuracy 76.0%, macro F1 74.2%, Brier 0.3232) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
+- **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 
 ---
 

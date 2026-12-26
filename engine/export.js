@@ -236,6 +236,46 @@ export function exportRoutesGeoJSON(routes, options = {}) {
 }
 
 /**
+ * Sanitize a single CSV field per RFC 4180 and neutralize formula injection.
+ *
+ * - Formula injection: strings beginning with =, +, -, @ (after optional
+ *   leading spaces/tabs/CR) are prefixed with a single quote so spreadsheet
+ *   applications treat them as text, not formulas. Genuine JS numbers
+ *   (including negatives like -5) are passed through unchanged.
+ * - RFC 4180 escaping: embedded double quotes are doubled, and the field is
+ *   wrapped in double quotes. Fields containing commas, quotes, CR, or LF
+ *   are safely quoted.
+ *
+ * @param {*} value - Field value (string, number, etc.)
+ * @returns {string} Sanitized, quoted CSV field
+ */
+export function sanitizeCSVField(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return `"${value}"`;
+  }
+  let s = String(value);
+  // Neutralize formula injection: check after stripping leading whitespace
+  // (spaces, tabs, CR) that spreadsheet apps may skip before evaluating.
+  const trimmed = s.replace(/^[ \t\r]+/, '');
+  if (/^[=+\-@]/.test(trimmed)) {
+    s = "'" + s;
+  }
+  // RFC 4180: escape embedded double quotes by doubling them
+  s = s.replace(/"/g, '""');
+  return `"${s}"`;
+}
+
+/**
+ * Join a row of values into a CSV line using sanitizeCSVField for each cell.
+ *
+ * @param {Array} row - Array of field values
+ * @returns {string} CSV line
+ */
+function csvRow(row) {
+  return row.map(c => sanitizeCSVField(c)).join(',');
+}
+
+/**
  * Export fire behavior summary as CSV.
  *
  * @param {Object} fireBehavior - Result from computeFireBehavior
@@ -265,7 +305,7 @@ export function exportFireBehaviorCSV(fireBehavior) {
     ['Slope Factor', fireBehavior.slopeFactor.toFixed(3), ''],
   ];
 
-  return rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
+  return rows.map(csvRow).join('\n');
 }
 
 /**
@@ -295,7 +335,7 @@ export function exportZoneRiskCSV(zones) {
     ]);
   }
 
-  return rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
+  return rows.map(csvRow).join('\n');
 }
 
 /**
@@ -321,7 +361,7 @@ export function exportTelemetryCSV(history) {
     ]);
   }
 
-  return rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
+  return rows.map(csvRow).join('\n');
 }
 
 /**

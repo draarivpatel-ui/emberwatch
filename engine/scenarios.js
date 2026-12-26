@@ -23,8 +23,8 @@ export const SCENARIOS = {
       'Based on conditions similar to the 2017 Thomas Fire and 2003 Cedar Fire.',
     longDescription:
       'Santa Ana winds create extreme fire behavior in Southern California chaparral. ' +
-      'Single-digit fuel moistures, 40+ mph winds, and steep terrain combine to produce ' +
-      'fire spread rates exceeding 100 m/min. This scenario tests the Rothermel model\'s ' +
+      'Single-digit fuel moistures, strong northeast winds, and steep terrain combine to produce ' +
+      'rapid fire spread. This scenario tests the Rothermel model\'s ' +
       'ability to capture wind-driven extreme fire behavior and the evacuation router\'s ' +
       'capacity to find safe corridors through rapidly changing conditions.',
 
@@ -44,10 +44,10 @@ export const SCENARIOS = {
     // Fire behavior parameters
     fire: {
       fuelModelId: 'CHAPARRAL_BRUSH',
-      windSpeedMph: 45,
+      windSpeedMph: 30,
       windDirectionDeg: 45, // Santa Ana: from NE, blowing toward SW
       slopeDeg: 25,
-      slopeAspectDeg: 225,
+      slopeAspectDeg: 45, // NE-facing slope: uphill SW, aligned with wind-driven spread
       deadFuelMoisture: 0.04,
       tickMinutes: 2,
     },
@@ -137,7 +137,7 @@ export const SCENARIOS = {
       windSpeedMph: 25,
       windDirectionDeg: 180, // From south, blowing north (cold front)
       slopeDeg: 8,
-      slopeAspectDeg: 0,
+      slopeAspectDeg: 180, // South-facing slope: uphill north, aligned with wind-driven spread
       deadFuelMoisture: 0.06,
       tickMinutes: 1,
     },
@@ -298,10 +298,10 @@ export const SCENARIOS = {
 
     fire: {
       fuelModelId: 'CHAPARRAL_BRUSH',
-      windSpeedMph: 55,
+      windSpeedMph: 35,
       windDirectionDeg: 315, // From NW, blowing SE
       slopeDeg: 12,
-      slopeAspectDeg: 135,
+      slopeAspectDeg: 315, // NW-facing slope: uphill SE, aligned with wind-driven spread
       deadFuelMoisture: 0.05,
       tickMinutes: 1,
     },
