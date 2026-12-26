@@ -72,10 +72,10 @@
   --border: #d4dde6;
   --border-light: #e2e8f0;
 
-  --accent: #e64400;
-  --accent-hover: #cc3d00;
-  --accent-dim: #b33600;
-  --accent-bg: rgba(230, 68, 0, 0.08);
+  --accent: #c73b00;
+  --accent-hover: #a83200;
+  --accent-dim: #8f2a00;
+  --accent-bg: rgba(199, 59, 0, 0.08);
 
   --success: #00a844;
   --success-bg: rgba(0, 168, 68, 0.08);
@@ -420,7 +420,7 @@ body {
 
 .btn-primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--text-inverse);
   border-color: var(--accent);
 }
 

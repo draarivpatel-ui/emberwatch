@@ -1499,8 +1499,9 @@ function showMe() {
   if (panel) {
     panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
-  // If the demo has not started yet, begin it
-  if (!state.demoActive && state.demoStep === 0) {
+  // Start or restart the tour if not currently active
+  if (!state.demoActive) {
+    state.demoStep = 0;
     demoNext();
   }
 }

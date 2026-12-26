@@ -290,7 +290,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing with min-heap, fire distance |
 | `tests/scenarios-export.test.js` | 88 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, PNW slope alignment, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
-| `tests/project-files.test.js` | 13 | Service worker cache safety (v3), MIT license, .nojekyll, determinism and path constraints, documentation constraints |
+| `tests/project-files.test.js` | 13 | Service worker cache safety (v4), MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
 
