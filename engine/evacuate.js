@@ -1,9 +1,10 @@
 /**
  * EmberWatch Evacuation Priority Classifier & Safe Routing Engine
  * Evacuation urgency scored by a genuine on-device trained ML model
- * (multinomial logistic regression trained deterministically on a labeled
- * synthetic dataset; see engine/ml-model.js). Dijkstra shortest-safe-path
- * routing avoids fire/smoke cells and targets discrete road exits.
+ * (physics-coupled 2-layer MLP with 5-member bootstrap ensemble trained
+ * deterministically on physics-generated labels; see engine/ml-model.js).
+ * Dijkstra shortest-safe-path routing with a binary min-heap priority queue
+ * (O((V+E) log V)) avoids fire/smoke cells and targets discrete road exits.
  * Pure JavaScript, zero external dependencies.
  */
 
@@ -145,16 +146,11 @@ export function computeEvacuationRisk(params) {
 
   // Run the trained on-device ML model
   const featureVector = FEATURE_NAMES.map(name => featureValues[name]);
-  const { probabilities, predictedClass } = predictProbabilities(trainedModel, featureVector);
+  const { probabilities, predictedClass, uncertainty } = predictProbabilities(trainedModel, featureVector);
   const score = probabilitiesToScore(probabilities);
 
-  // Priority classification from the 0-100 score
-  let priority;
-  if (score >= 70) priority = 'IMMEDIATE';
-  else if (score >= 50) priority = 'HIGH';
-  else if (score >= 30) priority = 'ELEVATED';
-  else if (score >= 15) priority = 'MODERATE';
-  else priority = 'LOW';
+  // Priority classification directly from the model's predicted class
+  const priority = predictedClass;
 
   // Explainable attribution: each feature's share of the final score,
   // proportional to (normalized value x learned importance).
@@ -179,9 +175,11 @@ export function computeEvacuationRisk(params) {
     features,
     probabilities,
     predictedClass,
+    uncertainty,
     modelMetrics: {
       accuracy: trainedModel.metrics.accuracy,
       macroF1: trainedModel.metrics.macroF1,
+      brierScore: trainedModel.metrics.brierScore,
       trainSize: trainedModel.trainSize,
       testSize: trainedModel.testSize,
     },
@@ -251,7 +249,62 @@ export function cellCost(grid, plume, x, y, options = {}) {
 }
 
 /**
+ * Binary min-heap priority queue for Dijkstra's algorithm.
+ * Provides O(log n) insert and extract-min operations, giving overall
+ * O((V + E) log V) Dijkstra complexity.
+ */
+class MinHeap {
+  constructor() {
+    this.heap = []; // array of [priority, value]
+  }
+
+  get size() {
+    return this.heap.length;
+  }
+
+  push(priority, value) {
+    this.heap.push([priority, value]);
+    this._bubbleUp(this.heap.length - 1);
+  }
+
+  pop() {
+    if (this.heap.length === 0) return null;
+    const top = this.heap[0];
+    const last = this.heap.pop();
+    if (this.heap.length > 0) {
+      this.heap[0] = last;
+      this._bubbleDown(0);
+    }
+    return top;
+  }
+
+  _bubbleUp(idx) {
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (this.heap[parent][0] <= this.heap[idx][0]) break;
+      [this.heap[parent], this.heap[idx]] = [this.heap[idx], this.heap[parent]];
+      idx = parent;
+    }
+  }
+
+  _bubbleDown(idx) {
+    const n = this.heap.length;
+    while (true) {
+      const left = 2 * idx + 1;
+      const right = 2 * idx + 2;
+      let smallest = idx;
+      if (left < n && this.heap[left][0] < this.heap[smallest][0]) smallest = left;
+      if (right < n && this.heap[right][0] < this.heap[smallest][0]) smallest = right;
+      if (smallest === idx) break;
+      [this.heap[idx], this.heap[smallest]] = [this.heap[smallest], this.heap[idx]];
+      idx = smallest;
+    }
+  }
+}
+
+/**
  * Dijkstra shortest-safe-path algorithm on the fire grid.
+ * Uses a binary min-heap priority queue for O((V + E) log V) complexity.
  * Avoids active fire, excessive smoke, and unburnable terrain.
  *
  * @param {FireGrid} grid - Fire simulation grid
@@ -280,9 +333,9 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
 
   dist[startIdx] = 0;
 
-  // Simple priority queue using array (sufficient for grid sizes used here)
-  // For larger grids, a binary heap would be more efficient
-  const queue = [[0, startIdx]]; // [distance, cellIndex]
+  // Binary min-heap priority queue: O(log n) insert and extract-min
+  const queue = new MinHeap();
+  queue.push(0, startIdx);
 
   // 8-directional movement
   const directions = [
@@ -296,13 +349,10 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
     { dx:  1, dy:  1, cost: Math.SQRT2 },
   ];
 
-  while (queue.length > 0) {
-    // Extract minimum distance node (linear scan - fine for grid sizes here)
-    let minIdx = 0;
-    for (let i = 1; i < queue.length; i++) {
-      if (queue[i][0] < queue[minIdx][0]) minIdx = i;
-    }
-    const [currentDist, currentIdx] = queue.splice(minIdx, 1)[0];
+  while (queue.size > 0) {
+    const entry = queue.pop();
+    if (!entry) break;
+    const [currentDist, currentIdx] = entry;
 
     if (visited[currentIdx]) continue;
     visited[currentIdx] = 1;
@@ -327,7 +377,7 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
       if (newDist < dist[nIdx]) {
         dist[nIdx] = newDist;
         prev[nIdx] = currentIdx;
-        queue.push([newDist, nIdx]);
+        queue.push(newDist, nIdx);
       }
     }
   }

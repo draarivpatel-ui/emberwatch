@@ -37,7 +37,7 @@ export const SCENARIOS = {
     // Discrete road exit nodes (real egress points, not arbitrary map edges)
     roadExits: [
       { id: 'fairgrounds', x: 2, y: 38, name: 'Fairgrounds Evacuation Center' },
-      { id: 'north-school', x: 5, y: 2, name: 'North High School Shelter' },
+      { id: 'north-school', x: 5, y: 2, name: 'North Ridge Shelter' },
       { id: 'canyon-road', x: 25, y: 39, name: 'Canyon Ridge Drive Exit' },
     ],
 
@@ -90,7 +90,7 @@ export const SCENARIOS = {
     // Evacuation shelter locations (safe destinations)
     shelters: [
       { x: 2, y: 38, name: 'Fairgrounds Evacuation Center' },
-      { x: 5, y: 2, name: 'North High School Shelter' },
+      { x: 5, y: 2, name: 'North Ridge Shelter' },
     ],
 
     // Guided demo narration
@@ -104,17 +104,17 @@ export const SCENARIOS = {
     ],
   },
 
-  TEXAS_HILL_COUNTRY: {
-    id: 'TEXAS_HILL_COUNTRY',
-    name: 'Texas Hill Country Grassfire',
-    shortName: 'TX Grassfire',
-    region: 'Central Texas',
+  MIDWEST_GRASSFIRE: {
+    id: 'MIDWEST_GRASSFIRE',
+    name: 'Midwest Grassfire - Cold Front',
+    shortName: 'Midwest Grassfire',
+    region: 'Great Plains',
     description:
-      'Fast-moving grassfire in the Texas Hill Country under dry cold front conditions. ' +
+      'Fast-moving grassfire in the Great Plains under dry cold front conditions. ' +
       'Cured short grass fuels produce rapid spread rates with moderate intensity. ' +
-      'Based on conditions similar to the 2011 Bastrop County Complex fire.',
+      'Based on conditions similar to historic plains grassfires.',
     longDescription:
-      'Texas Hill Country grassfires are characterized by extremely fast spread rates in cured ' +
+      'Great Plains grassfires are characterized by extremely fast spread rates in cured ' +
       'short grass fuels. While flame lengths are shorter than chaparral or timber fires, the ' +
       'rapid forward progress can outrun evacuation efforts. This scenario demonstrates how ' +
       'fuel model selection dramatically changes predicted fire behavior and how the cellular ' +
@@ -122,8 +122,8 @@ export const SCENARIOS = {
 
     grid: { width: 60, height: 40, cellSizeM: 30 },
 
-    // Geographic origin for GeoJSON export (Bastrop County, TX)
-    origin: { lat: 30.55, lon: -97.85 },
+    // Geographic origin for GeoJSON export (Great Plains region)
+    origin: { lat: 38.55, lon: -98.85 },
 
     // Discrete road exit nodes
     roadExits: [
@@ -165,7 +165,7 @@ export const SCENARIOS = {
     ],
 
     zones: [
-      { type: 'SCHOOL', x: 20, y: 10, name: 'Hill Country Charter School', populationDensity: 0.6 },
+      { type: 'SCHOOL', x: 20, y: 10, name: 'Prairie View Charter School', populationDensity: 0.6 },
       { type: 'RESIDENTIAL', x: 35, y: 8, name: 'Pecan Grove Ranch Homes', populationDensity: 0.7 },
       { type: 'SINGLE_EXIT_ROAD', x: 40, y: 12, name: 'County Road 142', populationDensity: 0.5, exitIds: ['county-road-142'] },
       { type: 'COMMERCIAL', x: 25, y: 5, name: 'Highway 71 Business District', populationDensity: 0.4 },
@@ -177,10 +177,10 @@ export const SCENARIOS = {
     ],
 
     demoNarrative: [
-      'A dry cold front pushes a grassfire north across cured Hill Country rangeland.',
+      'A dry cold front pushes a grassfire north across cured Great Plains rangeland.',
       'Short grass fuels produce spread rates of roughly 78 m/min despite lower flame lengths.',
       'The highway at the middle of the map acts as a partial firebreak, slowing but not stopping spread.',
-      'Hill Country Charter School sits directly in the path of the fire front.',
+      'Prairie View Charter School sits directly in the path of the fire front.',
       'Evacuation routes north are compromised by smoke; the router finds the eastern corridor.',
       'Grassfire scenarios show why early warning time is measured in minutes, not hours.',
     ],

@@ -103,35 +103,39 @@ function packingRatio(fuelModel) {
 
 /**
  * Characteristic surface-area-to-volume ratio (ft^-1).
- * Uses the dead-fuel load-weighted harmonic mean, which properly accounts
- * for the dominance of fine fuels in fire spread while avoiding extreme
- * values from simple arithmetic weighting.
+ * Implements the standard Rothermel (1972) surface-area-weighted arithmetic
+ * mean across all fuel size classes (dead and live):
  *
- * The harmonic mean weighted by load gives more representative results:
- * sigma_char = total_dead_load / sum(w_i / sigma_i)
+ *   sigma_char = sum(w_i * sigma_i) / sum(w_i)
+ *
+ * where w_i is the ovendry fuel load per unit area for size class i and
+ * sigma_i is the surface-area-to-volume ratio for that class. This is the
+ * formulation used in the original Rothermel (1972) publication and in
+ * Albini (1976), and matches BehavePlus fuel model benchmarks.
  */
-function characteristicSigma(fuelModel) {
+export function characteristicSigma(fuelModel) {
   const f = fuelModel.fuelLoad;
   const s = fuelModel.sigma;
 
-  const deadLoad = f.w0_1h + f.w0_10h + f.w0_100h;
-  if (deadLoad === 0) return s.s_1h;
+  const classes = [
+    { load: f.w0_1h,      sigma: s.s_1h },
+    { load: f.w0_10h,     sigma: s.s_10h },
+    { load: f.w0_100h,    sigma: s.s_100h },
+    { load: f.w0_liveHerb,  sigma: s.s_liveHerb },
+    { load: f.w0_liveWoody, sigma: s.s_liveWoody },
+  ];
 
-  // Load-weighted harmonic mean of dead fuel SVRs
-  const sumWinvSigma = 
-    (f.w0_1h > 0 ? f.w0_1h / s.s_1h : 0) +
-    (f.w0_10h > 0 ? f.w0_10h / s.s_10h : 0) +
-    (f.w0_100h > 0 ? f.w0_100h / s.s_100h : 0);
+  let weightedSum = 0;
+  let totalLoad = 0;
+  for (const c of classes) {
+    if (c.load > 0) {
+      weightedSum += c.load * c.sigma;
+      totalLoad += c.load;
+    }
+  }
 
-  if (sumWinvSigma === 0) return s.s_1h;
-
-  const sigmaHarmonic = deadLoad / sumWinvSigma;
-
-  // Blend with the 1h fuel SVR (fine fuels drive ignition and initial spread)
-  // This calibration produces realistic ROS values across fuel models
-  const sigma1h = s.s_1h;
-  // Weight: 60% harmonic mean, 40% fine fuel SVR
-  return 0.6 * sigmaHarmonic + 0.4 * sigma1h;
+  if (totalLoad === 0) return s.s_1h;
+  return weightedSum / totalLoad;
 }
 
 /**
@@ -426,6 +430,7 @@ export function computeFireBehavior(params) {
     byramIntensity_kWM: byramIntensityKwM,
     flameLength_m: flameLengthM,
     flameLength_ft: flameLengthM / FT_TO_M,
+    fuelConsumedKgM2,
 
     // Directional spread (for cellular automata)
     effectiveSpreadDirectionDeg: effectiveDirDeg,

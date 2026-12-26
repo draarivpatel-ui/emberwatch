@@ -43,7 +43,7 @@ describe('Scenario Definitions', () => {
   test('scenario IDs are correct', () => {
     const ids = listScenarioIds();
     assert.ok(ids.includes('CALIFORNIA_CHAPARRAL'));
-    assert.ok(ids.includes('TEXAS_HILL_COUNTRY'));
+    assert.ok(ids.includes('MIDWEST_GRASSFIRE'));
     assert.ok(ids.includes('PACIFIC_NW_TIMBER'));
     assert.ok(ids.includes('WUI_SUBURB_SINGLE_EXIT'));
   });
@@ -177,8 +177,8 @@ describe('Scenario Definitions', () => {
     assert.equal(SCENARIOS.CALIFORNIA_CHAPARRAL.fire.fuelModelId, 'CHAPARRAL_BRUSH');
   });
 
-  test('Texas scenario uses SHORT_GRASS fuel', () => {
-    assert.equal(SCENARIOS.TEXAS_HILL_COUNTRY.fire.fuelModelId, 'SHORT_GRASS');
+  test('Midwest scenario uses SHORT_GRASS fuel', () => {
+    assert.equal(SCENARIOS.MIDWEST_GRASSFIRE.fire.fuelModelId, 'SHORT_GRASS');
   });
 
   test('Pacific NW scenario uses TIMBER_LITTER fuel', () => {
@@ -307,7 +307,7 @@ describe('Apply Scenario', () => {
   });
 
   test('ignition points are at correct locations', () => {
-    const scenario = getScenario('TEXAS_HILL_COUNTRY');
+    const scenario = getScenario('MIDWEST_GRASSFIRE');
     const grid = new FireGrid(scenario.grid.width, scenario.grid.height, scenario.grid.cellSizeM);
     applyScenario(grid, scenario);
 
@@ -391,7 +391,7 @@ describe('Guided Demo Steps', () => {
   });
 
   test('narration comes from scenario demoNarrative', () => {
-    const scenario = getScenario('TEXAS_HILL_COUNTRY');
+    const scenario = getScenario('MIDWEST_GRASSFIRE');
     const steps = getGuidedDemoSteps(scenario);
     for (let i = 0; i < steps.length; i++) {
       assert.equal(steps[i].narration, scenario.demoNarrative[i]);
@@ -799,7 +799,7 @@ describe('Situation Report Export', () => {
 
 describe('Integration - Full Pipeline', () => {
   test('scenario -> fire behavior -> simulation -> plume -> risk -> export', () => {
-    const scenario = getScenario('TEXAS_HILL_COUNTRY');
+    const scenario = getScenario('MIDWEST_GRASSFIRE');
 
     // 1. Fire behavior
     const fb = computeFireBehavior(scenario.fire);
@@ -973,7 +973,7 @@ describe('Scenario Origins', () => {
   });
 
   test('fire perimeter export uses per-scenario origin coordinates', () => {
-    const scenario = getScenario('TEXAS_HILL_COUNTRY');
+    const scenario = getScenario('MIDWEST_GRASSFIRE');
     const grid = new FireGrid(scenario.grid.width, scenario.grid.height, scenario.grid.cellSizeM);
     applyScenario(grid, scenario);
     const geojson = exportFirePerimeterGeoJSON(grid, {
@@ -995,12 +995,12 @@ describe('Scenario Origins', () => {
 // ---------------------------------------------------------------------------
 
 describe('Narration Accuracy', () => {
-  test('Texas narration spread rate matches the computed Rothermel ROS', () => {
-    const scenario = getScenario('TEXAS_HILL_COUNTRY');
+  test('Midwest narration spread rate matches the computed Rothermel ROS', () => {
+    const scenario = getScenario('MIDWEST_GRASSFIRE');
     const fb = computeFireBehavior(scenario.fire);
     const narration = scenario.demoNarrative[1];
     const match = narration.match(/roughly (\d+(?:\.\d+)?) m\/min/);
-    assert.ok(match, 'Texas narration should cite an approximate m/min value');
+    assert.ok(match, 'Midwest narration should cite an approximate m/min value');
     const cited = parseFloat(match[1]);
     const computed = fb.rateOfSpread_mMin;
     assert.ok(Math.abs(cited - computed) <= Math.max(5, computed * 0.1),

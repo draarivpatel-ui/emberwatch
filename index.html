@@ -53,7 +53,7 @@
           <h2 class="panel-title">Scenario</h2>
           <select id="scenario-select" class="select">
             <option value="CALIFORNIA_CHAPARRAL">California Chaparral - Santa Ana</option>
-            <option value="TEXAS_HILL_COUNTRY">Texas Hill Country Grassfire</option>
+            <option value="MIDWEST_GRASSFIRE">Midwest Grassfire - Cold Front</option>
             <option value="PACIFIC_NW_TIMBER">Pacific NW Timber Ridge</option>
             <option value="WUI_SUBURB_SINGLE_EXIT">WUI Suburb - Single Exit</option>
           </select>
@@ -302,7 +302,6 @@
         <!-- Evacuation Priority Zones -->
         <section class="panel">
           <h2 class="panel-title">Evacuation Priority</h2>
-          <p class="panel-subtitle">On-device trained ML urgency classifier with explainable attribution</p>
           <div class="zone-list" id="zone-list">
             <p class="empty-state">Run a scenario to see evacuation priorities.</p>
           </div>
@@ -311,22 +310,22 @@
         <!-- Evacuation Urgency ML Model -->
         <section class="panel">
           <h2 class="panel-title">Evacuation Urgency ML Model</h2>
-          <p class="panel-subtitle">Trained on-device at load time on a labeled synthetic dataset (70/30 split)</p>
           <div id="ml-model-metrics"></div>
-          <h3 class="panel-subtitle" style="margin-top:10px">Learned Feature Importances</h3>
+          <h3 class="panel-section-header">Learned Feature Importances</h3>
           <div class="weights-list" id="ml-importances"></div>
-          <h3 class="panel-subtitle" style="margin-top:10px">Live Class Probabilities</h3>
+          <h3 class="panel-section-header">Live Class Probabilities</h3>
           <div id="ml-probabilities">
             <p class="empty-state">Run a scenario to see live model probabilities.</p>
           </div>
-          <h3 class="panel-subtitle" style="margin-top:10px">Synthetic-Data Limits</h3>
+          <h3 class="panel-section-header">Model vs Baselines (Held-out)</h3>
+          <div id="ml-baselines"></div>
+          <h3 class="panel-section-header">Synthetic-Data Limits</h3>
           <div id="ml-limits"></div>
         </section>
 
         <!-- Risk Feature Weights -->
         <section class="panel">
           <h2 class="panel-title">Risk Model Weights</h2>
-          <p class="panel-subtitle">Learned importances from the trained model (not hand-set)</p>
           <div class="weights-list" id="weights-list">
             <!-- Populated by JS -->
           </div>

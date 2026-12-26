@@ -284,8 +284,10 @@ export function plumeGrid(params) {
 /**
  * Estimate PM2.5 emission rate from fire behavior.
  * Uses emission factor approach: EF_pm25 * fuel_consumed * area_burning_rate
+ * Fuel consumed per unit area comes from the Rothermel fuel model, so
+ * chaparral brush emits realistically more PM2.5 than short grass.
  *
- * @param {Object} fireBehavior - Result from computeFireBehavior
+ * @param {Object} fireBehavior - Result from computeFireBehavior (must include fuelConsumedKgM2)
  * @param {number} activeFireFrontM - Length of active fire front (meters)
  * @returns {number} Emission rate in grams/second
  */
@@ -293,9 +295,9 @@ export function estimateEmissionRate(fireBehavior, activeFireFrontM = 100) {
   // PM2.5 emission factor for wildland fire: ~12 g/kg fuel consumed
   const emissionFactorGPerKg = 12;
 
-  // Fuel consumed per unit area (kg/m^2)
-  // From Rothermel: fuel consumed in flaming front
-  const fuelConsumedKgM2 = 0.5; // Typical for wildland surface fire
+  // Fuel consumed per unit area (kg/m^2) from the Rothermel fuel model.
+  // Falls back to 0.5 only if the caller passes a partial fireBehavior object.
+  const fuelConsumedKgM2 = fireBehavior.fuelConsumedKgM2 ?? 0.5;
 
   // Fire front spread rate (m/s)
   const rosMS = fireBehavior.rateOfSpread_mS || 0;

@@ -595,6 +595,41 @@ describe('Emission Rate Estimation', () => {
     const rate = estimateEmissionRate(mockFireBehavior, 0);
     assert.equal(rate, 0);
   });
+
+  test('chaparral brush emits significantly more PM2.5 than short grass at equal wind and front length', async () => {
+    // Regression: estimateEmissionRate must use the actual Rothermel
+    // fuelConsumedKgM2, not a hardcoded 0.5. Chaparral has roughly 5x the
+    // fuel consumed per unit area compared to short grass.
+    const { computeFireBehavior } = await import('../engine/rothermel.js');
+    const baseParams = {
+      windSpeedMph: 15,
+      windDirectionDeg: 270,
+      slopeDeg: 10,
+      deadFuelMoisture: 0.08,
+    };
+    const chaparral = computeFireBehavior({ ...baseParams, fuelModelId: 'CHAPARRAL_BRUSH' });
+    const grass = computeFireBehavior({ ...baseParams, fuelModelId: 'SHORT_GRASS' });
+
+    // Verify fuelConsumedKgM2 is present and chaparral >> grass
+    assert.ok(chaparral.fuelConsumedKgM2 > 0, 'chaparral fuelConsumedKgM2 should be positive');
+    assert.ok(grass.fuelConsumedKgM2 > 0, 'grass fuelConsumedKgM2 should be positive');
+    assert.ok(chaparral.fuelConsumedKgM2 > grass.fuelConsumedKgM2 * 3,
+      `chaparral fuel (${chaparral.fuelConsumedKgM2.toFixed(3)}) should be >3x grass (${grass.fuelConsumedKgM2.toFixed(3)})`);
+
+    // At equal fire front length, chaparral emission rate must be much higher.
+    // We normalize ROS to isolate the fuel consumption effect.
+    const equalRos = 0.5; // m/s for both
+    const chaparralRate = estimateEmissionRate(
+      { ...chaparral, rateOfSpread_mS: equalRos },
+      100
+    );
+    const grassRate = estimateEmissionRate(
+      { ...grass, rateOfSpread_mS: equalRos },
+      100
+    );
+    assert.ok(chaparralRate > grassRate * 3,
+      `chaparral emission (${chaparralRate.toFixed(1)} g/s) should be >3x grass (${grassRate.toFixed(1)} g/s) at equal ROS and front length`);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import {
   computeFireBehavior,
   directionalRos,
   timeToTravel,
+  characteristicSigma,
   FUEL_MODELS,
 } from '../engine/rothermel.js';
 
@@ -756,3 +757,124 @@ describe('Mineral Damping Coefficient', () => {
     assert.ok(fb.mineralDamping > 0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Golden Validation: characteristicSigma (Rothermel 1972 standard)
+// ---------------------------------------------------------------------------
+
+describe('characteristicSigma - Golden Validation', () => {
+  test('SHORT_GRASS sigma equals the 1h fuel SVR (only one fuel class)', () => {
+    // FM1 has only 1h fuel load, so the load-weighted arithmetic mean
+    // must equal s_1h = 3500 ft^-1 exactly.
+    const fm = FUEL_MODELS.SHORT_GRASS;
+    const sigma = characteristicSigma(fm);
+    assert.ok(Math.abs(sigma - 3500) < 1, `SHORT_GRASS sigma ${sigma} should be ~3500`);
+  });
+
+  test('characteristicSigma is the surface-area-weighted arithmetic mean', () => {
+    // Verify the formula: sigma = sum(w_i * sigma_i) / sum(w_i)
+    for (const [id, fm] of Object.entries(FUEL_MODELS)) {
+      const f = fm.fuelLoad;
+      const s = fm.sigma;
+      const classes = [
+        { load: f.w0_1h, sigma: s.s_1h },
+        { load: f.w0_10h, sigma: s.s_10h },
+        { load: f.w0_100h, sigma: s.s_100h },
+        { load: f.w0_liveHerb, sigma: s.s_liveHerb },
+        { load: f.w0_liveWoody, sigma: s.s_liveWoody },
+      ];
+      let weightedSum = 0;
+      let totalLoad = 0;
+      for (const c of classes) {
+        if (c.load > 0) {
+          weightedSum += c.load * c.sigma;
+          totalLoad += c.load;
+        }
+      }
+      const expected = totalLoad > 0 ? weightedSum / totalLoad : s.s_1h;
+      const actual = characteristicSigma(fm);
+      assert.ok(Math.abs(actual - expected) < 0.01,
+        `${id}: sigma ${actual} should equal weighted mean ${expected}`);
+    }
+  });
+
+  test('fuel model sigma values are within published Anderson (1982) ranges', () => {
+    // Golden validation against Anderson 13 fuel model benchmarks.
+    // SHORT_GRASS (FM1): sigma ~3500 ft^-1 (fine grass)
+    // CHAPARRAL_BRUSH (FM4): sigma ~2000 ft^-1 range for brush
+    // TIMBER_LITTER (FM10): sigma ~2000 ft^-1 range for timber litter
+    // SLASH (FM12): sigma ~1500-2000 ft^-1 range for slash
+    const grassSigma = characteristicSigma(FUEL_MODELS.SHORT_GRASS);
+    assert.ok(grassSigma >= 3000 && grassSigma <= 4000,
+      `SHORT_GRASS sigma ${grassSigma} should be in [3000, 4000]`);
+
+    const chaparralSigma = characteristicSigma(FUEL_MODELS.CHAPARRAL_BRUSH);
+    assert.ok(chaparralSigma >= 500 && chaparralSigma <= 2500,
+      `CHAPARRAL sigma ${chaparralSigma} should be in [500, 2500]`);
+
+    const timberSigma = characteristicSigma(FUEL_MODELS.TIMBER_LITTER);
+    assert.ok(timberSigma >= 300 && timberSigma <= 2500,
+      `TIMBER sigma ${timberSigma} should be in [300, 2500]`);
+
+    const slashSigma = characteristicSigma(FUEL_MODELS.SLASH);
+    assert.ok(slashSigma >= 200 && slashSigma <= 2000,
+      `SLASH sigma ${slashSigma} should be in [200, 2000]`);
+  });
+
+  test('fine fuels dominate: SHORT_GRASS sigma > SLASH sigma', () => {
+    // Fine fuels (grass) have higher SVR than coarse fuels (slash).
+    // This is a fundamental physical ordering.
+    const grassSigma = characteristicSigma(FUEL_MODELS.SHORT_GRASS);
+    const slashSigma = characteristicSigma(FUEL_MODELS.SLASH);
+    assert.ok(grassSigma > slashSigma,
+      `grass sigma (${grassSigma}) should exceed slash sigma (${slashSigma})`);
+  });
+
+  test('ROS values are within published BehavePlus ranges for standard conditions', () => {
+    // Golden validation: at moderate conditions (10 mph wind, 8% moisture,
+    // 10 deg slope), ROS should be within plausible ranges for each fuel model.
+    // These ranges are consistent with BehavePlus predictions for Anderson
+    // fuel models under moderate conditions.
+    const base = {
+      windSpeedMph: 10,
+      windDirectionDeg: 270,
+      slopeDeg: 10,
+      slopeAspectDeg: 180,
+      deadFuelMoisture: 0.08,
+    };
+
+    const grass = computeFireBehavior({ ...base, fuelModelId: 'SHORT_GRASS' });
+    // Short grass at 10 mph: typically 5-50 m/min
+    assert.ok(grass.rateOfSpread_mMin >= 1 && grass.rateOfSpread_mMin <= 100,
+      `SHORT_GRASS ROS ${grass.rateOfSpread_mMin.toFixed(1)} m/min out of plausible range`);
+
+    const chaparral = computeFireBehavior({ ...base, fuelModelId: 'CHAPARRAL_BRUSH' });
+    // Chaparral at 10 mph: typically 2-30 m/min
+    assert.ok(chaparral.rateOfSpread_mMin >= 0.5 && chaparral.rateOfSpread_mMin <= 60,
+      `CHAPARRAL ROS ${chaparral.rateOfSpread_mMin.toFixed(1)} m/min out of plausible range`);
+
+    const timber = computeFireBehavior({ ...base, fuelModelId: 'TIMBER_LITTER' });
+    // Timber litter at 10 mph: typically 1-20 m/min
+    assert.ok(timber.rateOfSpread_mMin >= 0.2 && timber.rateOfSpread_mMin <= 40,
+      `TIMBER ROS ${timber.rateOfSpread_mMin.toFixed(1)} m/min out of plausible range`);
+  });
+
+  test('fuelConsumedKgM2 is exposed and physically reasonable', () => {
+    const base = { windSpeedMph: 10, deadFuelMoisture: 0.08 };
+    const grass = computeFireBehavior({ ...base, fuelModelId: 'SHORT_GRASS' });
+    const chaparral = computeFireBehavior({ ...base, fuelModelId: 'CHAPARRAL_BRUSH' });
+
+    // Short grass: ~0.17 kg/m^2 consumed (0.74 ton/acre fine fuel)
+    assert.ok(grass.fuelConsumedKgM2 > 0.05 && grass.fuelConsumedKgM2 < 0.5,
+      `grass fuelConsumed ${grass.fuelConsumedKgM2.toFixed(3)} kg/m^2 out of range`);
+
+    // Chaparral: ~1-3 kg/m^2 consumed (heavy brush fuel load)
+    assert.ok(chaparral.fuelConsumedKgM2 > 0.5 && chaparral.fuelConsumedKgM2 < 5.0,
+      `chaparral fuelConsumed ${chaparral.fuelConsumedKgM2.toFixed(3)} kg/m^2 out of range`);
+
+    // Chaparral must consume significantly more fuel than grass
+    assert.ok(chaparral.fuelConsumedKgM2 > grass.fuelConsumedKgM2 * 3,
+      'chaparral should consume >3x the fuel of grass per unit area');
+  });
+});
+

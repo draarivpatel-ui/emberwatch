@@ -596,7 +596,32 @@ function buildMLPanel() {
           <span class="telemetry-value">${model.trainSize} / ${model.testSize}</span>
         </div>
       </div>
-      <p class="panel-subtitle" style="margin-top:6px">${MODEL_CARD.type}. ${MODEL_CARD.training}.</p>
+    `;
+  }
+
+  // Baseline comparison
+  const baselinesEl = $('ml-baselines');
+  if (baselinesEl) {
+    const m = model.metrics;
+    const maj = model.baselines.majority;
+    const lin = model.baselines.linearRule;
+    baselinesEl.innerHTML = `
+      <div class="telemetry-grid">
+        <div class="telemetry-item">
+          <span class="telemetry-label">Brier Score</span>
+          <span class="telemetry-value">${m.brierScore.toFixed(4)}</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="telemetry-label">ECE</span>
+          <span class="telemetry-value">${m.expectedCalibrationError.toFixed(4)}</span>
+        </div>
+      </div>
+      <table class="baseline-table">
+        <tr><th>Model</th><th>Acc</th><th>F1</th><th>Brier</th></tr>
+        <tr><td>MLP Ensemble</td><td>${(m.accuracy * 100).toFixed(1)}%</td><td>${(m.macroF1 * 100).toFixed(1)}%</td><td>${m.brierScore.toFixed(3)}</td></tr>
+        <tr><td>Majority</td><td>${(maj.accuracy * 100).toFixed(1)}%</td><td>${(maj.macroF1 * 100).toFixed(1)}%</td><td>${maj.brierScore.toFixed(3)}</td></tr>
+        <tr><td>Distance Rule</td><td>${(lin.accuracy * 100).toFixed(1)}%</td><td>${(lin.macroF1 * 100).toFixed(1)}%</td><td>${lin.brierScore.toFixed(3)}</td></tr>
+      </table>
     `;
   }
 
@@ -649,8 +674,11 @@ function updateMLPanel() {
     `;
   }).join('');
 
+  const unc = zone.risk.uncertainty;
+  const uncStr = unc ? `CI95: [${(unc.ci95Low * 100).toFixed(0)}%, ${(unc.ci95High * 100).toFixed(0)}%]` : '';
+
   container.innerHTML = `
-    <p class="panel-subtitle">Live probabilities for: ${zone.name} (* = predicted class)</p>
+    <p class="ml-zone-label">${zone.name} (* = predicted) ${uncStr}</p>
     ${rows}
   `;
 }
@@ -808,10 +836,9 @@ function render() {
       // Zone marker
       const priorityColors = {
         IMMEDIATE: '#ff1744',
-        HIGH: '#ff4d00',
-        ELEVATED: '#ffab00',
-        MODERATE: '#00b0ff',
-        LOW: '#00c853',
+        EVACUATE: '#ff4d00',
+        PREPARE: '#ffab00',
+        MONITOR: '#00c853',
       };
       const color = priorityColors[zone.risk.priority] || '#888';
 

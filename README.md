@@ -36,27 +36,27 @@ EmberWatch is a deterministic wildfire early-warning workbench that runs entirel
 
 The application combines three scientific models plus a trained on-device machine learning classifier into a single interactive workspace:
 
-1. **Rothermel (1972) Surface Fire Spread Model** with Anderson (1982) fuel models for computing rate of spread, Byram fireline intensity, and flame length.
-2. **Gaussian Smoke Plume Model** with Pasquill-Gifford dispersion coefficients and US EPA PM2.5 AQI breakpoints for downwind air quality assessment.
-3. **Trained Evacuation Urgency Classifier**: a multinomial logistic regression model trained on-device at load time via seeded gradient descent on a labeled synthetic dataset, producing live probability outputs and learned feature importances for vulnerable community zones.
-4. **Dijkstra shortest-safe-path routing** to discrete road exit nodes for evacuation corridor optimization.
+1. **Rothermel (1972) Surface Fire Spread Model** with Anderson (1982) fuel models for computing rate of spread, Byram fireline intensity, and flame length. Characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) surface-area-weighted arithmetic mean across fuel size classes.
+2. **Gaussian Smoke Plume Model** with Pasquill-Gifford dispersion coefficients and US EPA PM2.5 AQI breakpoints for downwind air quality assessment. Emission rates use the actual Rothermel fuel consumed per unit area, so chaparral brush emits realistically more PM2.5 than short grass.
+3. **Physics-Coupled Evacuation Urgency Classifier**: a 2-layer MLP (tanh hidden, softmax output) with a 5-member bootstrap ensemble, trained on-device at load time via seeded gradient descent. Ground-truth labels come from coupled nonlinear wildfire physics (Rothermel fireline arrival time, Gaussian plume AQI exceedance, road-corridor bottleneck interactions, stochastic wind-gust shifts), not a simple linear formula. Includes Brier score calibration, reliability bins, and ensemble uncertainty quantification.
+4. **Dijkstra shortest-safe-path routing** with a binary min-heap priority queue (O((V+E) log V)) to discrete road exit nodes for evacuation corridor optimization.
 
-An interactive 2D cellular automata fire perimeter simulator ties these models together on an HTML5 Canvas, allowing users to drop ignition points, draw firebreaks and retardant lines, and watch deterministic fire spread with real-time burned-area and containment telemetry.
+An interactive 2D cellular automata fire perimeter simulator ties these models together on an HTML5 Canvas, allowing users to drop ignition points, draw firebreaks and retardant lines, and watch deterministic fire spread with real-time burned-area and containment telemetry. Containment counting excludes BURNED cells: only UNBURNABLE, FIREBREAK, RETARDANT, and out-of-bounds edges count as held fireline.
 
 ---
 
 ## Features
 
-- **Deterministic fire physics**: Rothermel surface fire spread with 4 Anderson fuel models (Short Grass FM1, Chaparral Brush FM4, Timber Litter FM10, Slash FM12), standard mineral damping (eta_s = 0.4174 for S_e = 0.01)
+- **Deterministic fire physics**: Rothermel surface fire spread with 4 Anderson fuel models (Short Grass FM1, Chaparral Brush FM4, Timber Litter FM10, Slash FM12), standard mineral damping (eta_s = 0.4174 for S_e = 0.01), standard surface-area-weighted characteristic sigma
 - **Interactive canvas simulation**: Click to ignite, draw firebreaks and retardant lines, watch fire spread with wind and slope bias; the UI slope slider is wired directly into the spread engine
-- **Real-time telemetry**: Burned area (hectares), containment percentage, active burning cells, head fire ROS
-- **Gaussian smoke plume**: Downwind PM2.5 concentrations mapped to US EPA AQI categories with 6 continuous breakpoint levels (no gaps); smoke is drawn as a semi-transparent overlay above terrain and travels in the same compass direction as the fire
-- **Trained on-device ML classifier**: multinomial logistic regression trained at load time on a labeled synthetic dataset (70/30 train/held-out split), with live class probabilities, learned feature importances, and held-out accuracy/F1 displayed in the UI
-- **Discrete road exit routing**: Dijkstra shortest-safe-path corridors to named road exit nodes (1-3 per scenario) instead of arbitrary map-edge cells; single-exit neighborhoods genuinely lose their only route when it is threatened
-- **4 regional scenarios**: California Chaparral (Santa Ana), Texas Hill Country Grassfire, Pacific NW Timber Ridge, WUI Suburb Single-Exit
+- **Real-time telemetry**: Burned area (hectares), containment percentage (BURNED cells excluded from containment lines), active burning cells, head fire ROS
+- **Gaussian smoke plume**: Downwind PM2.5 concentrations mapped to US EPA AQI categories with 6 continuous breakpoint levels (no gaps); emission rates scale with actual Rothermel fuel consumption (chaparral emits ~15x more PM2.5 than short grass per unit area); smoke travels in the same compass direction as the fire
+- **Physics-coupleved ML classifier**: 2-layer MLP with 5-member bootstrap ensemble trained at load time on 850 physics-generated scenarios (600 train / 250 held-out), with live class probabilities, ensemble uncertainty (95% CI), Brier score calibration, reliability bins, learned feature importances, and held-out accuracy/F1/Brier displayed in the UI alongside majority-class and distance-only rule baselines
+- **Discrete road exit routing**: Dijkstra shortest-safe-path corridors with binary min-heap (O((V+E) log V)) to named road exit nodes (1-3 per scenario); single-exit neighborhoods genuinely lose their only route when it is threatened
+- **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
 - **6-step guided judge demo**: Narrated walkthrough from scenario load to situation report export
 - **Export formats**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins), CSV (telemetry, fire behavior, zone risk), JSON (full situation report)
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache; fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v3); fully functional without network
 - **Light and dark themes**: Emergency-operations editorial UI, responsive at 390px and 1280px
 - **Zero external URLs**: No CDNs, no external fonts, no analytics, no network calls
 
@@ -82,14 +82,16 @@ Where:
 
 The mineral damping coefficient uses the standard Rothermel (1972) form `eta_s = min(1.0, 0.174 * S_e^(-0.19))` with effective mineral content `S_e = 0.01`, giving `eta_s ~ 0.4174`. It depends on mineral content only, not on the fuel surface-area-to-volume ratio.
 
+The characteristic surface-area-to-volume ratio uses the standard Rothermel (1972) surface-area-weighted arithmetic mean across all fuel size classes: `sigma = sum(w_i * sigma_i) / sum(w_i)`, matching the formulation in Albini (1976) and BehavePlus fuel model benchmarks. Golden validation tests verify sigma values against published Anderson (1982) ranges.
+
 ### Anderson Fuel Models
 
-| Fuel Model | ID | Depth | Moisture of Extinction | Typical Use |
-|---|---|---|---|---|
-| Short Grass | FM1 | 1.0 ft | 12% | Prairie, grassland |
-| Chaparral Brush | FM4 | 6.0 ft | 20% | Southern California brush |
-| Timber Litter | FM10 | 1.0 ft | 25% | Forest understory |
-| Slash | FM12 | 2.3 ft | 20% | Post-logging debris |
+| Fuel Model | ID | Depth | Moisture of Extinction | Characteristic Sigma (ft^-1) | Fuel Consumed (kg/m^2) | Typical Use |
+|---|---|---|---|---|---|---|
+| Short Grass | FM1 | 1.0 ft | 12% | 3500.0 | 0.166 | Prairie, grassland |
+| Chaparral Brush | FM4 | 6.0 ft | 20% | 1119.9 | 2.431 | Southern California brush |
+| Timber Litter | FM10 | 1.0 ft | 25% | 637.6 | 1.403 | Forest understory |
+| Slash | FM12 | 2.3 ft | 20% | 232.6 | 4.967 | Post-logging debris |
 
 ### Derived Fire Behavior Metrics
 
@@ -144,49 +146,64 @@ Breakpoint bounds are continuous: each category's lower bound equals the previou
 
 ### Emission Rate Estimation
 
-PM2.5 emission rates are estimated from fire behavior using an emission factor approach: 12 g PM2.5 per kg of fuel consumed, scaled by the active fire front length and rate of spread.
+PM2.5 emission rates are estimated from fire behavior using an emission factor approach: 12 g PM2.5 per kg of fuel consumed, scaled by the active fire front length and rate of spread. The fuel consumed per unit area comes directly from the Rothermel fuel model calculation, so chaparral brush (2.431 kg/m^2) emits roughly 15x more PM2.5 than short grass (0.166 kg/m^2) at equal wind and fire front length. A unit test verifies this relationship.
 
 ---
 
 ## Evacuation Urgency ML Model
 
-### A Genuine Trained On-Device Model
+### A Genuine Physics-Coupled Trained On-Device Model
 
-Evacuation priority is scored by a real machine learning model, not hand-set weights. The model is a **multinomial logistic regression (softmax) classifier** over five priority classes (LOW, MODERATE, ELEVATED, HIGH, IMMEDIATE), implemented in `engine/ml-model.js`.
+Evacuation priority is scored by a real machine learning model, not hand-set weights. The model is a **2-layer MLP (tanh hidden layer, softmax output) with a 5-member bootstrap ensemble** over four priority classes (MONITOR, PREPARE, EVACUATE, IMMEDIATE), implemented in `engine/ml-model.js`.
+
+**Ground-truth labels come from coupled nonlinear wildfire physics, not a linear formula:**
+
+1. **Rothermel fireline arrival time**: time until the fire front reaches the zone, computed from the full Rothermel ROS with varying wind, fuel, moisture, and slope. Urgency follows a sigmoid decay with arrival time (50% urgency at 20 minutes).
+2. **Cross-wind Gaussian smoke plume AQI exceedance**: PM2.5 AQI computed from the Gaussian plume model with varying stability class, emission rate, and cross-wind offset. Exceedance above EPA breakpoints creates nonlinear threshold effects.
+3. **Road-corridor bottleneck blockage**: super-linear interaction between fire proximity and route loss. A single threatened exit is disproportionately dangerous (bottleneck = base * (1 + 3 * base)).
+4. **Stochastic wind-gust shifts**: multiplicative noise (0.7x to 1.3x) on effective fire proximity, creating irreducible uncertainty the ensemble must quantify.
 
 **Training (runs on-device at page load, fully deterministic):**
 
-- **Dataset**: 2,000 synthetic wildfire evacuation scenarios. Features (fire proximity, smoke severity, zone vulnerability, route availability, population density) are sampled from plausible distributions with a seeded PRNG. Labels are assigned by a documented expert-rule heuristic (a monotonic urgency score with a compounding fire-proximity x route-loss interaction) plus small seeded noise, thresholded at fixed quantiles for balanced classes.
-- **Split**: clean 70/30 train/held-out-test split (1,400 train / 600 held-out) via deterministic seeded shuffle.
-- **Optimizer**: full-batch gradient descent with L2 regularization (1,500 epochs, learning rate 0.8, lambda 0.0005), weights initialized to zero. The fixed seed means the learned weights are identical on every device and every run.
+- **Dataset**: 850 synthetic wildfire evacuation scenarios (600 train / 250 held-out test). Each scenario samples physical parameters (distance, wind speed/direction, fuel model, moisture, slope, stability class, emission rate, cross-wind offset, zone vulnerability, route risk, population density, wind gust factor) and runs the full coupled physics pipeline to produce a ground-truth urgency label.
+- **Split**: clean 600/250 train/held-out-test split via deterministic seeded shuffle.
+- **Architecture**: 5 inputs, 16 tanh hidden units, 4 softmax outputs. L2 regularization (lambda = 0.001), full-batch gradient descent (800 epochs, learning rate 0.5), seeded random init.
+- **Ensemble**: 5 MLP members, each trained on a bootstrap sample (sampling with replacement) of the training data. Final prediction averages member probabilities; uncertainty is the min/max/std and 95% CI across members.
 
-**Held-out test metrics (measured on the 600-sample held-out set):**
+**Held-out test metrics (measured on the 250-sample held-out set):**
 
-| Metric | Value |
-|---|---|
-| Accuracy | 77.7% |
-| Macro F1 | 76.5% |
-| Per-class F1 | LOW 68%, MODERATE 77%, ELEVATED 76%, HIGH 78%, IMMEDIATE 84% |
+| Metric | MLP Ensemble | Majority Class | Distance-Only Rule |
+|---|---|---|---|
+| Accuracy | 76.0% | 44.8% | 50.4% |
+| Macro F1 | 74.2% | 15.5% | 44.8% |
+| Brier Score | 0.3232 | 1.1040 | 0.9920 |
+| ECE | 0.0225 | - | - |
 
-**Learned feature importances** (mean absolute trained weight per feature, normalized):
+The model genuinely outperforms BOTH baselines on all three metrics (accuracy, macro F1, Brier score). Per-class F1: MONITOR 84.6%, PREPARE 66.3%, EVACUATE 58.6%, IMMEDIATE 87.5%.
+
+**Calibration**: Brier score 0.3232 (lower is better; majority baseline 1.1040). Expected Calibration Error 0.0225 across 5 reliability bins. The UI displays the full model vs baseline comparison table and reliability data.
+
+**Uncertainty quantification**: each prediction includes a 95% confidence interval from the 5-member bootstrap ensemble. Extreme inputs (very close fire, maximum route loss) produce tight intervals (std < 0.01); ambiguous middle-ground inputs produce wider intervals (std up to 0.05+), correctly signaling lower confidence.
+
+**Learned feature importances** (mean absolute first-layer weight per feature, normalized):
 
 | Feature | Learned Importance |
 |---|---|
-| Fire Proximity | 40.0% |
-| Route Availability | 21.3% |
-| Smoke Severity | 20.8% |
-| Zone Vulnerability | 12.0% |
-| Population Density | 5.9% |
+| Fire Proximity | 35.7% |
+| Route Availability | 26.0% |
+| Smoke Severity | 17.0% |
+| Zone Vulnerability | 11.9% |
+| Population Density | 9.3% |
 
-These importances are learned from data, not hand-set. The UI displays them live, along with the model's per-zone class probabilities, the held-out metrics above, and the synthetic-data limitations.
+These importances are learned from data, not hand-set. The UI displays them live, along with the model's per-zone class probabilities, ensemble uncertainty intervals, the held-out metrics and baseline comparison above, and the synthetic-data limitations.
 
-**Scoring**: the 0-100 urgency score is the probability-weighted expected priority-band midpoint; priority thresholds map the score to LOW/MODERATE/ELEVATED/HIGH/IMMEDIATE. Each zone card shows a normalized attribution breakdown (each feature's share of the final score, proportional to its normalized value x learned importance).
+**Scoring**: the 0-100 urgency score is the probability-weighted expected priority-band midpoint; the predicted class directly determines the priority label. Each zone card shows a normalized attribution breakdown.
 
-**Synthetic-data limits (also shown in the UI):** the model is trained on synthetic data generated from a documented heuristic, not on real wildfire evacuation records. It learns to approximate that heuristic, not ground truth. Real-world accuracy is unknown and likely lower. False negatives (under-predicting urgency) are the dangerous failure mode. Output must never replace official evacuation orders.
+**Synthetic-data limits (also shown in the UI):** the model is trained on synthetic data generated from physics simulations, not on real wildfire evacuation records. The physics models are simplified representations. Real-world accuracy is unknown and likely lower. False negatives (under-predicting urgency) are the dangerous failure mode. Output must never replace official evacuation orders.
 
 ### Dijkstra Safe Routing to Discrete Road Exits
 
-Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with 8-directional movement. Each scenario defines 1-3 named **road exit nodes** (real egress points), and single-exit zones (for example canyon neighborhoods) are served by exactly one exit. When fire or smoke threatens that exit, the zone's viable route count drops to zero and its route-loss risk rises accordingly. Cell costs account for:
+Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with a **binary min-heap priority queue** (O((V+E) log V) complexity, replacing the previous O(V^2) linear scan). 8-directional movement. Each scenario defines 1-3 named **road exit nodes** (real egress points), and single-exit zones (for example canyon neighborhoods) are served by exactly one exit. When fire or smoke threatens that exit, the zone's viable route count drops to zero and its route-loss risk rises accordingly. Cell costs account for:
 
 - Active fire cells: impassable (infinite cost)
 - Unburnable terrain: impassable
@@ -201,19 +218,19 @@ Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with 8-di
 
 ### 1. California Chaparral - Santa Ana Winds
 
-Wind-driven chaparral fire under extreme Santa Ana conditions. 45 mph northeast winds, 4% fuel moisture, 25-degree slopes. Based on conditions similar to the 2017 Thomas Fire. Tests extreme wind-driven fire behavior and rapid evacuation corridor compromise. The Canyon Ridge Drive single-exit neighborhood is served by exactly one road exit.
+Wind-driven chaparral fire under extreme Santa Ana conditions. 45 mph northeast winds, 4% fuel moisture, 25-degree slopes. Computed ROS: 152.4 m/min. Based on conditions similar to the 2017 Thomas Fire. Tests extreme wind-driven fire behavior and rapid evacuation corridor compromise. The Canyon Ridge Drive single-exit neighborhood is served by exactly one road exit.
 
-### 2. Texas Hill Country Grassfire
+### 2. Midwest Grassfire - Cold Front
 
-Fast-moving grassfire under dry cold front conditions. 25 mph southerly winds, cured short grass fuels. Based on the 2011 Bastrop County Complex. Demonstrates how fuel model selection dramatically changes predicted fire behavior. Demo narration cites the actual computed spread rate (roughly 78 m/min), verified by a regression test.
+Fast-moving grassfire under dry cold front conditions. 25 mph southerly winds, cured short grass fuels. Computed ROS: 78.0 m/min. Based on historic Great Plains grassfires. Demonstrates how fuel model selection dramatically changes predicted fire behavior. Demo narration cites the actual computed spread rate, verified by a regression test.
 
 ### 3. Pacific NW Timber Ridge
 
-Slope-driven fire in dense timber litter on steep Cascades terrain. The slope preset's uphill direction is aligned with the wind-driven spread direction, so raising the slope slider from 0 to 30 to 60 degrees clearly increases the computed spread rate (verified by regression tests). Stable atmospheric conditions trap smoke in river valleys. Based on the 2020 Oregon Labor Day fires.
+Slope-driven fire in dense timber litter on steep Cascades terrain. Computed ROS: 10.7 m/min at preset conditions. The slope preset's uphill direction is aligned with the wind-driven spread direction, so raising the slope slider from 0 to 30 to 60 degrees clearly increases the computed spread rate (verified by regression tests). Stable atmospheric conditions trap smoke in river valleys. Based on the 2020 Oregon Labor Day fires.
 
 ### 4. WUI Suburb - Single-Exit Neighborhood
 
-Wind-driven fire threatening a wildland-urban interface suburb with limited egress. 55 mph winds, single-exit road serving 400 homes. Based on the 2021 Marshall Fire (Colorado). The Summit Drive neighborhood is served by exactly one of the scenario's two road exits; when that exit is threatened the trained classifier flags the zone IMMEDIATE (verified by a regression test).
+Wind-driven fire threatening a wildland-urban interface suburb with limited egress. 55 mph winds, single-exit road serving 400 homes. Computed ROS: 152.4 m/min. Based on the 2021 Marshall Fire (Colorado). The Summit Drive neighborhood is served by exactly one of the scenario's two road exits; when that exit is threatened the trained classifier flags the zone IMMEDIATE (verified by a regression test).
 
 ---
 
@@ -224,8 +241,8 @@ A 6-step narrated walkthrough designed for hackathon judging:
 1. **Load Scenario**: Select and load a regional scenario with terrain, fuel, and community data
 2. **Fire Behavior Analysis**: Rothermel model computes ROS, Byram intensity, and flame length
 3. **Run Fire Spread Simulation**: Cellular automata advances the fire perimeter with live telemetry
-4. **Smoke Plume and AQI Impact**: Gaussian plume maps downwind PM2.5; the trained ML classifier scores vulnerable zones with live probabilities
-5. **Evacuation Route Optimization**: Dijkstra finds safe corridors to discrete road exits, avoiding fire and smoke
+4. **Smoke Plume and AQI Impact**: Gaussian plume maps downwind PM2.5; the trained ML classifier scores vulnerable zones with live probabilities and uncertainty intervals
+5. **Evacuation Route Optimization**: Dijkstra with binary min-heap finds safe corridors to discrete road exits, avoiding fire and smoke
 6. **Export Situation Report**: Generate GeoJSON, CSV, and JSON reports for incident command
 
 ---
@@ -263,29 +280,31 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 ## Testing
 
-**465 deterministic unit tests** across 7 test files, all passing:
+**488 deterministic unit tests** across 7 test files, all passing:
 
 | Test File | Tests | Coverage |
 |---|---|---|
-| `tests/rothermel.test.js` | 85 | Fuel models, ROS monotonicity (wind/slope/moisture), Byram intensity, flame length, directional ROS, input clamping, intermediate coefficients, standard mineral damping |
-| `tests/cellular.test.js` | 76 | Grid construction, bounds, state manipulation, line drawing, ignition, telemetry, PRNG determinism, fire spread, firebreak containment, slope slider wiring, north/south fire direction |
-| `tests/plume.test.js` | 88 | PM2.5-to-AQI breakpoints, AQI gap regression (35.45/55.45/125.45/225.45), continuous bounds, dispersion, Gaussian plume, north/south smoke alignment with fire |
-| `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing, fire distance |
+| `tests/rothermel.test.js` | 96 | Fuel models, ROS monotonicity (wind/slope/moisture), Byram intensity, flame length, directional ROS, input clamping, intermediate coefficients, standard mineral damping, characteristicSigma golden validation (Anderson/BehavePlus ranges), fuelConsumedKgM2 validation |
+| `tests/cellular.test.js` | 80 | Grid construction, bounds, state manipulation, line drawing, ignition, telemetry, PRNG determinism, fire spread, firebreak containment, BURNED exclusion from containment (regression), slope slider wiring, north/south fire direction |
+| `tests/plume.test.js` | 90 | PM2.5-to-AQI breakpoints, AQI gap regression, continuous bounds, dispersion, Gaussian plume, north/south smoke alignment, chaparral vs grass emission rate (regression) |
+| `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing with min-heap, fire distance |
 | `tests/scenarios-export.test.js` | 88 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, PNW slope alignment, terrain, GeoJSON/CSV export, full pipeline integration |
-| `tests/ml-model.test.js` | 32 | Synthetic dataset determinism, 70/30 split, training determinism, held-out accuracy/F1 thresholds, inference, importances, model card |
-| `tests/project-files.test.js` | 13 | Service worker cache safety, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
+| `tests/ml-model.test.js` | 38 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
+| `tests/project-files.test.js` | 13 | Service worker cache safety (v3), MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
 
 - **Rothermel ROS monotonicity**: Wind speed, slope, and fuel moisture each produce monotonic ROS changes
 - **Standard mineral damping**: eta_s = min(1, 0.174 * S_e^-0.19) ~ 0.4174, independent of fuel sigma
+- **Characteristic sigma golden validation**: Surface-area-weighted arithmetic mean verified against published Anderson (1982) ranges and BehavePlus plausible ROS ranges
 - **Byram intensity and flame length**: Power-law verification, intensity-ROS proportionality, severity classification
-- **Cellular automata containment**: Complete ring containment, partial barriers, retardant lines
+- **Cellular automata containment**: Complete ring containment, partial barriers, retardant lines, BURNED cells excluded from containment (regression)
 - **Slope wiring**: UI slope parameter reaches the spread engine; 0/30/60 degrees increase head spread
 - **Gaussian plume PM2.5 to AQI**: All 6 EPA breakpoint boundaries, continuous bounds with no gaps, interpolation, monotonicity
+- **Emission rate fuel coupling**: Chaparral brush emits >3x more PM2.5 than short grass at equal wind and front length (regression)
 - **North-south alignment**: Wind from north drives both fire and smoke south; wind from south drives both north
-- **Dijkstra safe-route avoidance**: Fire avoidance, smoke avoidance above AQI 150, unburnable terrain, walled-off detection, discrete exit counting
-- **ML model**: Training determinism, held-out metrics, probability normalization, monotonicity, model card honesty
+- **Dijkstra safe-route avoidance**: Fire avoidance, smoke avoidance above AQI 150, unburnable terrain, walled-off detection, discrete exit counting, binary min-heap
+- **ML model**: Physics-coupled nonlinear ground truth, training determinism, ensemble architecture, baseline comparison (beats both baselines on all metrics), Brier score calibration, reliability bins, ECE, uncertainty quantification, probability normalization, model card honesty
 - **Narration accuracy**: Demo narration numbers match computed engine output
 - **Export validation**: GeoJSON structure, per-scenario origins, North-up coordinate signs, CSV formatting
 - **Determinism**: Same-seed PRNG reproducibility, identical pipeline outputs, no unseeded randomness
@@ -300,18 +319,18 @@ emberwatch/
   index.html                   # Main application shell
   app.js                       # UI wiring, canvas rendering, interactions
   styles.css                   # Emergency-ops editorial UI (light + dark)
-  sw.js                        # Offline service worker (app-namespaced cache)
+  sw.js                        # Offline service worker (emberwatch-v3 cache)
   check.js                     # Syntax + URL + determinism + docs validator
   package.json                 # npm test / npm run check scripts
   LICENSE                      # MIT License
   engine/
-    rothermel.js               # Rothermel fire spread + Byram intensity
-    cellular.js                # Cellular automata fire perimeter simulator
-    plume.js                   # Gaussian smoke plume + EPA AQI
-    evacuate.js                # ML-driven risk scoring + Dijkstra safe routing
+    rothermel.js               # Rothermel fire spread + Byram intensity + standard characteristic sigma
+    cellular.js                # Cellular automata fire perimeter simulator (BURNED excluded from containment)
+    plume.js                   # Gaussian smoke plume + EPA AQI + fuel-coupled emission rates
+    evacuate.js                # ML-driven risk scoring + binary min-heap Dijkstra safe routing
     scenarios.js               # 4 regional scenarios + terrain + road exits
     export.js                  # GeoJSON / CSV / JSON report generation
-    ml-model.js                # Trained on-device evacuation urgency classifier
+    ml-model.js                # Physics-coupled 2-layer MLP + 5-member bootstrap ensemble
   tests/
     rothermel.test.js
     cellular.test.js
@@ -352,8 +371,8 @@ All computations are deterministic. The cellular automata uses a seeded mulberry
 ### Performance
 
 - Fire grid: up to 60x40 cells (2,400 cells) at 30m resolution
-- ML training at load: ~200ms one-time, then inference is microseconds per zone
-- Dijkstra routing: O(V log V) on grid graph, targeting 1-3 discrete exits per zone
+- ML training at load: ~500ms one-time for 5-member ensemble, then inference is microseconds per zone
+- Dijkstra routing: O((V+E) log V) with binary min-heap on grid graph, targeting 1-3 discrete exits per zone
 - Plume grid: computed on demand, cached between frames
 - Canvas rendering: optimized with typed arrays (Uint8Array, Float32Array)
 
@@ -363,23 +382,24 @@ All computations are deterministic. The cellular automata uses a seeded mulberry
 
 EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. We document its limits explicitly:
 
-- **False-negative risk**: under-predicting evacuation urgency is the dangerous failure mode. The model's held-out per-class F1 for IMMEDIATE is 84%, meaning roughly 1 in 6 truly-IMMEDIATE synthetic cases is missed. Real incident command must never rely on this score alone.
-- **Synthetic-training bias**: the model is trained on 2,000 synthetic scenarios labeled by a documented heuristic, not on real evacuation records. It learns to approximate that heuristic. Real-world accuracy is unknown and likely lower, and rare but critical combinations of fire behavior and road topology may be under-represented.
-- **Human in the loop**: a human decision-maker must remain in the loop for every evacuation decision. The model's probabilities and attribution breakdown are decision support, not decision authority.
+- **False-negative risk**: under-predicting evacuation urgency is the dangerous failure mode. The model's held-out per-class F1 for IMMEDIATE is 87.5%, meaning roughly 1 in 8 truly-IMMEDIATE synthetic cases is missed. Real incident command must never rely on this score alone.
+- **Synthetic-training bias**: the model is trained on 850 synthetic scenarios labeled by coupled physics simulations, not on real evacuation records. The physics models are simplified representations. Real-world accuracy is unknown and likely lower, and rare but critical combinations of fire behavior and road topology may be under-represented.
+- **Calibration awareness**: Brier score 0.3232 and ECE 0.0225 indicate reasonable but imperfect calibration. The 5-member bootstrap ensemble provides per-prediction uncertainty intervals so users can identify low-confidence predictions.
+- **Human in the loop**: a human decision-maker must remain in the loop for every evacuation decision. The model's probabilities, uncertainty intervals, and attribution breakdown are decision support, not decision authority.
 - **Never replaces official orders**: EmberWatch output must never replace or delay official evacuation orders from local authorities, fire agencies, or emergency management.
-- **Explainability**: every score ships with live class probabilities and a per-feature attribution breakdown so users can inspect why a zone received its priority.
+- **Explainability**: every score ships with live class probabilities, ensemble uncertainty intervals, and a per-feature attribution breakdown so users can inspect why a zone received its priority.
 - **Determinism and auditability**: fixed-seed training means the exact model can be reproduced and audited by anyone from the source code.
 
 ---
 
 ## Development Process
 
-This project was built by a solo high school developer with AI coding assistance, and verified with an automated test suite:
+This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
 - **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent (Mistral Vibe, powered by Mistral AI) under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
-- **Automated verification**: correctness claims rest on the 465-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, and determinism.
-- **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (hand-set weights presented as AI, mirrored smoke plume, AQI breakpoint gaps, unwired slope slider, non-standard mineral damping, unwired exports); each was fixed with a corresponding regression test.
-- **Honest documentation**: metrics reported here (held-out accuracy 77.7%, macro F1 76.5%) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
+- **Automated verification**: correctness claims rest on the 488-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
+- **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
+- **Honest documentation**: metrics reported here (held-out accuracy 76.0%, macro F1 74.2%, Brier 0.3232) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 
 ---
 

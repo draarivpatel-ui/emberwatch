@@ -187,7 +187,9 @@ export class FireGrid {
 
   /**
    * Compute containment percentage (fireline held / total perimeter).
-   * Simplified: fraction of burning-cell neighbors that are non-burnable.
+   * Only UNBURNABLE, FIREBREAK, RETARDANT, and out-of-bounds count as
+   * containment lines. BURNED cells do NOT count: spent fuel can re-ignite
+   * from adjacent burning cells and does not represent a held fireline.
    */
   containmentPercent() {
     let perimeterCells = 0;
@@ -206,7 +208,7 @@ export class FireGrid {
           perimeterCells++;
           const ns = this.getState(nx, ny);
           if (ns === CELL_STATE.UNBURNABLE || ns === CELL_STATE.FIREBREAK ||
-              ns === CELL_STATE.RETARDANT || ns === CELL_STATE.BURNED ||
+              ns === CELL_STATE.RETARDANT ||
               !this.inBounds(nx, ny)) {
             containedEdges++;
           }

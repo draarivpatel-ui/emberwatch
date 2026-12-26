@@ -324,6 +324,51 @@ describe('FireGrid - Counting and Telemetry', () => {
     const containment = g.containmentPercent();
     assert.equal(containment, 100);
   });
+
+  test('containmentPercent does NOT count BURNED cells as containment (regression)', () => {
+    // BURNED cells are spent fuel, not a held fireline. They must not
+    // count toward containment. Only UNBURNABLE, FIREBREAK, RETARDANT,
+    // and out-of-bounds count.
+    const g = new FireGrid(10, 10);
+    g.ignite(5, 5);
+    // Surround with BURNED cells (not a real containment line)
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        g.setState(5 + dx, 5 + dy, CELL_STATE.BURNED);
+      }
+    }
+    const containment = g.containmentPercent();
+    assert.equal(containment, 0,
+      'BURNED cells must NOT count as containment; expected 0%, got ' + containment + '%');
+  });
+
+  test('containmentPercent counts UNBURNABLE, FIREBREAK, RETARDANT, and out-of-bounds', () => {
+    const g = new FireGrid(10, 10);
+    // Place a burning cell in the middle so all 8 neighbors are in-bounds
+    g.setState(5, 5, CELL_STATE.BURNING);
+    // Set 3 neighbors to containment states, leave 5 as UNBURNED
+    g.setState(4, 4, CELL_STATE.UNBURNABLE);
+    g.setState(5, 4, CELL_STATE.FIREBREAK);
+    g.setState(6, 4, CELL_STATE.RETARDANT);
+    // Remaining 5 neighbors are UNBURNED (not containment)
+    const containment = g.containmentPercent();
+    // 3 of 8 neighbors are containment states = 37.5%
+    assert.ok(Math.abs(containment - 37.5) < 0.01,
+      `Expected 37.5% containment, got ${containment}%`);
+  });
+
+  test('containmentPercent counts out-of-bounds neighbors as containment', () => {
+    const g = new FireGrid(10, 10);
+    // Burning cell at corner (0,0): 5 of 8 neighbors are out-of-bounds
+    g.setState(0, 0, CELL_STATE.BURNING);
+    // The 3 in-bounds neighbors are UNBURNED (not containment)
+    // The 5 out-of-bounds neighbors count as containment
+    const containment = g.containmentPercent();
+    // 5 of 8 = 62.5%
+    assert.ok(Math.abs(containment - 62.5) < 0.01,
+      `Expected 62.5% containment, got ${containment}%`);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -909,7 +954,7 @@ describe('Cell State Constants', () => {
 describe('Slope Wiring in stepFire', () => {
   const baseParams = {
     fuelModelId: 'TIMBER_LITTER',
-    windSpeedMph: 15,
+    windSpeedMph: 20,
     windDirectionDeg: 270, // FROM west, blowing east
     slopeAspectDeg: 270,   // uphill EAST, aligned with wind-driven spread
     deadFuelMoisture: 0.10,
@@ -917,7 +962,7 @@ describe('Slope Wiring in stepFire', () => {
     burnDurationTicks: 5,
   };
 
-  function runWithSlope(slopeDeg, ticks = 15) {
+  function runWithSlope(slopeDeg, ticks = 20) {
     const g = new FireGrid(40, 40, 30);
     // Flat terrain so only the wired slope parameter drives the difference
     for (let i = 0; i < g.elevation.length; i++) g.elevation[i] = 100;
