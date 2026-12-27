@@ -139,7 +139,7 @@ Additionally, the entire application was developed with AI coding assistance (di
 
 - **Zero backend**: All computation runs client-side in the browser
 - **Zero external dependencies**: No npm runtime packages, no CDNs, no external fonts, no analytics
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v6, only ever deletes its own caches); fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v7, only ever deletes its own caches); fully functional without network
 - **Deterministic**: Seeded PRNG and fixed-seed model training ensure reproducible simulations and identical model weights; unseeded randomness is banned by the check script
 - **515 unit tests**: Comprehensive coverage of fire physics monotonicity, plume/AQI breakpoint continuity, north-south fire/smoke alignment, slope wiring, discrete exit routing, ML training determinism, baseline comparison, Brier calibration, uncertainty quantification, containment correctness, emission rate fuel coupling, characteristic sigma golden validation, and export formats
 - **Responsive**: Emergency-ops editorial UI with light and dark themes, tested at 390px and 1280px

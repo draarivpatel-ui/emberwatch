@@ -56,7 +56,7 @@ An interactive 2D cellular automata fire perimeter simulator ties these models t
 - **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
 - **6-step Show me tour**: Narrated walkthrough from scenario load to situation report export
 - **Export formats**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins), CSV (telemetry, fire behavior, zone risk), JSON (full situation report)
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v6); fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v7); fully functional without network
 - **Light and dark themes**: Emergency-operations editorial UI, responsive at 390px and 1280px
 - **Zero external URLs**: No CDNs, no external fonts, no analytics, no network calls
 
@@ -290,7 +290,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing with min-heap, fire distance |
 | `tests/scenarios-export.test.js` | 109 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, slope slider sensitivity across all 4 scenarios, vector wind+slope combination, CSV formula injection and RFC 4180 sanitization, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
-| `tests/project-files.test.js` | 19 | Service worker cache safety (v6), ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
+| `tests/project-files.test.js` | 19 | Service worker cache safety (v7), ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
 
@@ -319,7 +319,7 @@ emberwatch/
   index.html                   # Main application shell
   app.js                       # UI wiring, canvas rendering, interactions
   styles.css                   # Emergency-ops editorial UI (light + dark)
-  sw.js                        # Offline service worker (emberwatch-v6 cache)
+  sw.js                        # Offline service worker (emberwatch-v7 cache)
   check.js                     # Syntax + URL + determinism + docs validator
   package.json                 # npm test / npm run check scripts
   LICENSE                      # MIT License

@@ -129,6 +129,16 @@ body {
   min-height: 100vh;
 }
 
+/* ---------- Desktop: fixed viewport command-center (>= 768px) ---------- */
+@media (min-width: 768px) {
+  #app {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
 /* ---------- Header ---------- */
 .header {
   display: flex;
@@ -1518,11 +1528,17 @@ body {
     color: #000;
   }
 
+  #app {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
   .main {
     display: block;
   }
 
   .sidebar {
-    overflow: visible;
+    overflow: visible !important;
   }
 }
