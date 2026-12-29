@@ -490,10 +490,10 @@ export function fireArrivalMinutes(grid, fireParams) {
 /**
  * Judge a route against the map as it is now and against the fire to come.
  *
- * blocked: it touches fire or smoke over the limit, or the fire could reach
- *          some part of it before a person walking the route is past.
- * caution: it passes beside a burning cell, crosses AQI above 100, or is
- *          costly overall.
+ * blocked: it touches fire or smoke over the limit, passes beside a burning
+ *          cell, or the fire could reach some part of it before a person
+ *          walking the route is past. Very costly routes count as well.
+ * caution: it crosses AQI above 100 or is costly overall.
  * safe:    none of the above.
  *
  * @param {FireGrid} grid
@@ -530,8 +530,8 @@ export function assessRoute(grid, plume, route, arrival = null, options = {}) {
   });
 
   let status = 'safe';
-  if (besideFire || worstAqi > 100 || route.totalCost >= 50) status = 'caution';
-  if (closed || cutOff || route.totalCost >= 200) status = 'blocked';
+  if (worstAqi > 100 || route.totalCost >= 50) status = 'caution';
+  if (closed || besideFire || cutOff || route.totalCost >= 200) status = 'blocked';
   return { status, worstAqi, fireArrivalMin, cutOff, besideFire };
 }
 

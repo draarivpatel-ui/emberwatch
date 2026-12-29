@@ -33,6 +33,8 @@ import {
   rankZonesByRisk,
   dijkstraSafeRoute,
   findEvacuationRoutes,
+  fireArrivalMinutes,
+  assessRoute,
   distanceToNearestFire,
   RISK_FEATURE_WEIGHTS,
   ZONE_TYPES,
@@ -105,6 +107,8 @@ const state = {
   // Zones and routes
   zones: [],
   routes: [],
+  zonesWithoutRoute: [],
+  routesComputed: false,
   selectedZone: null,
 
   // Guided demo
@@ -277,6 +281,8 @@ function loadScenario(scenarioId) {
 
   // Clear routes
   state.routes = [];
+  state.zonesWithoutRoute = [];
+  state.routesComputed = false;
   state.selectedZone = null;
   updateRouteList();
 
@@ -443,6 +449,16 @@ function computeZoneRisks() {
   updateVerdictStrip();
 }
 
+/**
+ * Bring smoke, zones and any routes on the map up to date after a change,
+ * so a route that was safe a moment ago never keeps that label.
+ */
+function refreshConditions() {
+  computePlume();
+  computeZoneRisks();
+  if (state.routesComputed) updateRoutes();
+}
+
 // ---------------------------------------------------------------------------
 // Live Verdict Strip
 // ---------------------------------------------------------------------------
@@ -482,8 +498,8 @@ function updateVerdictStrip() {
   const routeStr = routeCount <= 0
     ? 'no safe route'
     : routeCount === 1
-      ? '1 safe route'
-      : `${routeCount} safe routes`;
+      ? '1 route open now'
+      : `${routeCount} routes open now`;
 
   // MLP ensemble prediction
   const predicted = topZone.risk.predictedClass;
@@ -608,15 +624,22 @@ function updateZoneList() {
 function updateRouteList() {
   const container = $('route-list');
 
-  if (state.routes.length === 0) {
+  if (!state.routesComputed) {
     container.innerHTML = '<p class="empty-state">Compute routes after running simulation.</p>';
     return;
   }
 
   container.innerHTML = state.routes.map((route, idx) => {
-    const status = route.totalCost < 50 ? 'safe' : route.totalCost < 200 ? 'caution' : 'blocked';
+    const { status, worstAqi, fireArrivalMin, cutOff, besideFire } = route.safety;
     const statusLabel = status === 'safe' ? 'SAFE' : status === 'caution' ? 'CAUTION' : 'HAZARD';
     const targetName = route.target?.name || 'Exit';
+    const fireNote = besideFire
+      ? 'Fire is beside it now'
+      : cutOff
+        ? `Fire could cut it off in ${formatMinutes(fireArrivalMin)}`
+        : Number.isFinite(fireArrivalMin)
+          ? `Fire could reach it in ${formatMinutes(fireArrivalMin)}`
+          : 'Fire has no path to it';
     return `
       <div class="route-item">
         <div class="route-header">
@@ -626,11 +649,26 @@ function updateRouteList() {
         <div class="route-meta">
           Distance: ${(route.distanceM / 1000).toFixed(2)} km |
           Cost: ${route.totalCost.toFixed(0)} |
-          Waypoints: ${route.path.length}
+          Waypoints: ${route.path.length} |
+          Worst AQI: ${worstAqi} |
+          ${fireNote}
         </div>
       </div>
     `;
-  }).join('');
+  }).join('') + state.zonesWithoutRoute.map(z => `
+      <div class="route-item">
+        <div class="route-header">
+          <span class="route-name">${escapeHtml(z.zoneName)}</span>
+          <span class="route-status blocked">NO SAFE ROUTE</span>
+        </div>
+        <div class="route-meta">${escapeHtml(z.reason)}</div>
+      </div>
+    `).join('');
+}
+
+function formatMinutes(min) {
+  if (min < 1) return 'under 1 min';
+  return min < 60 ? `about ${Math.round(min)} min` : `about ${Math.round(min / 60)} hr`;
 }
 
 function buildWeightsList() {
@@ -971,7 +1009,8 @@ function render() {
       if (!route.path || route.path.length < 2) continue;
 
       ctx.beginPath();
-      ctx.strokeStyle = i === 0 ? '#00c853' : 'rgba(0, 200, 83, 0.4)';
+      const routeColors = { safe: '#00c853', caution: '#ffab00', blocked: '#ff1744' };
+      ctx.strokeStyle = hexToRgba(routeColors[route.safety.status], i === 0 ? 1 : 0.7);
       ctx.lineWidth = i === 0 ? 3 : 1.5;
       ctx.setLineDash(i === 0 ? [] : [4, 4]);
 
@@ -1291,17 +1330,15 @@ function stepSimulation() {
 
   updateTelemetry();
 
-  // Recompute plume and zones periodically
-  if (state.grid.tick % 3 === 0) {
-    computePlume();
-    computeZoneRisks();
-    updateVerdictStrip();
-  }
+  // Recompute smoke, zones and routes periodically while running, and after
+  // every tick when stepping, so what is on screen while paused is current
+  const fireOut = stats.burning === 0 && stats.newIgnitions === 0;
+  if (!state.running || fireOut || state.grid.tick % 3 === 0) refreshConditions();
 
   render();
 
   // Stop if fire is out
-  if (stats.burning === 0 && stats.newIgnitions === 0 && state.grid.tick > 0) {
+  if (fireOut && state.grid.tick > 0) {
     stopSimulation();
     toast('Fire simulation complete - no active burning cells', 'success');
   }
@@ -1356,8 +1393,7 @@ function handleCanvasClick(e) {
     case 'ignite':
       if (state.grid.ignite(cell.x, cell.y, 8)) {
         toast(`Ignition point dropped at (${cell.x}, ${cell.y})`, 'warning');
-        computePlume();
-        computeZoneRisks();
+        refreshConditions();
         render();
       }
       break;
@@ -1407,8 +1443,22 @@ function handleCanvasMouseMove(e) {
 }
 
 function handleCanvasMouseUp() {
+  if (state.isDrawing) {
+    refreshConditions();
+    updateTelemetry();
+    render();
+  }
   state.isDrawing = false;
   state.lastDrawCell = null;
+}
+
+/**
+ * Finish a line that leaves the map. A fast drag can skip the last cells, and
+ * a gap at the map edge would let the fire around the end of the line.
+ */
+function handleCanvasMouseLeave(e) {
+  handleCanvasMouseMove(e);
+  handleCanvasMouseUp();
 }
 
 // ---------------------------------------------------------------------------
@@ -1421,7 +1471,26 @@ function computeRoutes() {
     return;
   }
 
+  state.routesComputed = true;
+  updateRoutes();
+  updateVerdictStrip();
+  render();
+  toast(`Computed ${state.routes.length} evacuation routes`, 'success');
+}
+
+/**
+ * Find routes for the current map and judge each one against the fire to come.
+ */
+function updateRoutes() {
   state.routes = [];
+  const withoutRoute = new Map();
+  const arrival = fireArrivalMinutes(state.grid, getFireParams());
+  const addRoute = (route, zone, targetName) => state.routes.push({
+    ...route,
+    zoneName: zone.name,
+    target: { name: targetName },
+    safety: assessRoute(state.grid, state.plume, route, arrival, { maxSafeAQI: 150 }),
+  });
 
   // Compute routes for top 3 highest-risk zones
   const topZones = state.zones.slice(0, 3);
@@ -1436,11 +1505,9 @@ function computeRoutes() {
     );
 
     if (routeInfo.bestRoute) {
-      state.routes.push({
-        ...routeInfo.bestRoute,
-        zoneName: zone.name,
-        target: { name: `${zone.name} -> Safety` },
-      });
+      addRoute(routeInfo.bestRoute, zone, `${zone.name} -> Safety`);
+    } else {
+      withoutRoute.set(zone.name, noRouteReason(zone));
     }
   }
 
@@ -1466,20 +1533,20 @@ function computeRoutes() {
           { maxSafeAQI: 150 }
         );
         if (result.found) {
-          state.routes.push({
-            ...result,
-            zoneName: nearestZone.name,
-            target: { name: shelter.name },
-          });
+          addRoute(result, nearestZone, shelter.name);
         }
       }
     }
   }
 
+  state.zonesWithoutRoute = [...withoutRoute].map(([zoneName, reason]) => ({ zoneName, reason }));
   updateRouteList();
-  updateVerdictStrip();
-  render();
-  toast(`Computed ${state.routes.length} evacuation routes`, 'success');
+}
+
+function noRouteReason(zone) {
+  if (state.grid.getState(zone.x, zone.y) === CELL_STATE.BURNING) return 'Fire is burning here';
+  if (zone.aqi > 150) return `Heavy smoke here, AQI ${zone.aqi}`;
+  return 'Fire or heavy smoke closes every way to an exit';
 }
 
 // ---------------------------------------------------------------------------
@@ -1575,8 +1642,7 @@ function executeDemoStep(stepIdx) {
       break;
     case 'show_plume':
       state.showPlume = true;
-      computePlume();
-      computeZoneRisks();
+      refreshConditions();
       render();
       break;
     case 'show_routes':
@@ -1664,6 +1730,7 @@ function doExportJSON() {
     plume: state.plume,
     zones: state.zones,
     routes: state.routes,
+    zonesWithoutRoute: state.zonesWithoutRoute,
     telemetryHistory: state.telemetryHistory,
   });
   downloadFile(JSON.stringify(report, null, 2), 'emberwatch-situation-report.json', 'application/json');
@@ -1722,7 +1789,7 @@ function bindEvents() {
         }
       } else {
         computeAndDisplayFireBehavior();
-        computePlume();
+        refreshConditions();
         render();
       }
     });
@@ -1731,15 +1798,14 @@ function bindEvents() {
   // Fuel model
   $('fuel-model').addEventListener('change', () => {
     computeAndDisplayFireBehavior();
-    computePlume();
+    refreshConditions();
     render();
   });
 
   // Compute button
   $('btn-compute').addEventListener('click', () => {
     computeAndDisplayFireBehavior();
-    computePlume();
-    computeZoneRisks();
+    refreshConditions();
     render();
     toast('Fire behavior computed', 'success');
   });
@@ -1751,8 +1817,11 @@ function bindEvents() {
 
   // Simulation controls
   $('btn-run').addEventListener('click', () => {
-    if (state.running) stopSimulation();
-    else startSimulation();
+    if (state.running) {
+      stopSimulation();
+      refreshConditions();
+      render();
+    } else startSimulation();
   });
   $('btn-step').addEventListener('click', stepSimulation);
   $('btn-reset').addEventListener('click', resetSimulation);
@@ -1788,7 +1857,7 @@ function bindEvents() {
   state.canvas.addEventListener('mousedown', handleCanvasMouseDown);
   state.canvas.addEventListener('mousemove', handleCanvasMouseMove);
   state.canvas.addEventListener('mouseup', handleCanvasMouseUp);
-  state.canvas.addEventListener('mouseleave', handleCanvasMouseUp);
+  state.canvas.addEventListener('mouseleave', handleCanvasMouseLeave);
 
   // Touch events for mobile
   state.canvas.addEventListener('touchstart', (e) => {
@@ -1802,6 +1871,7 @@ function bindEvents() {
     handleCanvasMouseMove({ clientX: touch.clientX, clientY: touch.clientY });
   });
   state.canvas.addEventListener('touchend', handleCanvasMouseUp);
+  state.canvas.addEventListener('touchcancel', handleCanvasMouseUp);
 
   // Routes
   $('btn-compute-routes').addEventListener('click', computeRoutes);

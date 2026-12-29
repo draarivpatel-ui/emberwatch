@@ -5,8 +5,16 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { FireGrid, CELL_STATE, createPRNG } from '../engine/cellular.js';
-import { cellCost, dijkstraSafeRoute, findEvacuationRoutes } from '../engine/evacuate.js';
+import { FireGrid, CELL_STATE, createPRNG, stepFire } from '../engine/cellular.js';
+import {
+  assessRoute,
+  cellCost,
+  dijkstraSafeRoute,
+  findEvacuationRoutes,
+  fireArrivalMinutes,
+  WALKING_PACE_M_MIN,
+} from '../engine/evacuate.js';
+import { applyScenario, getZoneExits, listScenarios } from '../engine/scenarios.js';
 
 const { UNBURNABLE, UNBURNED, BURNING, BURNED, FIREBREAK, RETARDANT } = CELL_STATE;
 const GROUND = { UNBURNED, BURNED, FIREBREAK, RETARDANT };
@@ -114,5 +122,120 @@ describe('Routes never touch fire', () => {
       });
     }
     assert.ok(found > 20, `only ${found} maps had a route, the check needs more`);
+  });
+});
+
+describe('Routes that turn unsafe as the fire arrives', () => {
+  const calm = { fuelModelId: 'CHAPARRAL_BRUSH', windSpeedMph: 0, slopeDeg: 0, deadFuelMoisture: 0.08 };
+  const straight = (g, plume = null) =>
+    dijkstraSafeRoute(g, plume, { x: 0, y: 10 }, { x: 20, y: 10 });
+
+  test('arrival time is zero at the fire, grows with distance, and is infinite behind a break', () => {
+    const g = new FireGrid(21, 21);
+    g.drawLine(0, 14, 14, 0, FIREBREAK);
+    g.ignite(0, 0, 8);
+    const t = fireArrivalMinutes(g, calm);
+    assert.equal(t[g.index(0, 0)], 0);
+    assert.ok(t[g.index(2, 0)] > t[g.index(1, 0)] && t[g.index(1, 0)] > 0);
+    assert.equal(t[g.index(20, 20)], Infinity);
+  });
+
+  test('arrival on flat even ground equals distance over the head rate of spread', () => {
+    const g = new FireGrid(21, 21);
+    g.ignite(10, 10, 8);
+    const wind = { ...calm, windSpeedMph: 20, windDirectionDeg: 270 };
+    const t = fireArrivalMinutes(g, wind);
+    const east = t[g.index(20, 10)];
+    const west = t[g.index(0, 10)];
+    assert.ok(Math.abs(east / t[g.index(15, 10)] - 2) < 1e-9);
+    assert.ok(west > east, 'fire backs into the wind more slowly');
+  });
+
+  test('a clear route far from any fire is safe', () => {
+    const g = new FireGrid(21, 21);
+    const a = assessRoute(g, null, straight(g), fireArrivalMinutes(g, calm));
+    assert.equal(a.status, 'safe');
+    assert.equal(a.fireArrivalMin, Infinity);
+  });
+
+  test('a route the fire will cross first is not called safe, although no cell burns yet', () => {
+    const g = new FireGrid(21, 21);
+    g.ignite(18, 5, 8);
+    const route = straight(g);
+    assert.equal(assessRoute(g, null, route, null).status, 'safe', 'looks clear without the forecast');
+    const wind = { ...calm, windSpeedMph: 40, windDirectionDeg: 0 };
+    const a = assessRoute(g, null, route, fireArrivalMinutes(g, wind));
+    assert.equal(a.cutOff, true);
+    assert.equal(a.status, 'blocked');
+  });
+
+  test('a slanted firebreak between fire and route makes the route safe again', () => {
+    const g = new FireGrid(21, 21);
+    g.ignite(18, 2, 8);
+    g.drawLine(0, 1, 20, 8, FIREBREAK);
+    const wind = { ...calm, windSpeedMph: 40, windDirectionDeg: 0 };
+    const a = assessRoute(g, null, straight(g), fireArrivalMinutes(g, wind));
+    assert.equal(a.fireArrivalMin, Infinity);
+    assert.equal(a.status, 'safe');
+  });
+
+  test('a route found earlier loses its label once fire, flames beside it, or smoke reach it', () => {
+    const g = new FireGrid(21, 21);
+    const route = straight(g);
+    assert.equal(assessRoute(g, null, route).status, 'safe');
+    const smoky = smoke(21, 21, (x) => (x === 12 ? 180 : 20));
+    assert.equal(assessRoute(g, smoky, route).status, 'blocked');
+    assert.equal(assessRoute(g, smoke(21, 21, () => 120), route).status, 'caution');
+    g.setState(12, 11, BURNING);
+    assert.equal(assessRoute(g, null, route).status, 'blocked');
+    g.setState(12, 11, UNBURNED);
+    g.setState(12, 10, BURNING);
+    assert.equal(assessRoute(g, null, route).status, 'blocked');
+  });
+
+  test('nobody walking a safe route meets the simulated fire, in all four scenarios', () => {
+    let walked = 0;
+    for (const sc of listScenarios()) {
+      const g = new FireGrid(sc.grid.width, sc.grid.height, sc.grid.cellSizeM);
+      applyScenario(g, sc);
+      const params = (seed) => ({ ...sc.fire, random: createPRNG(seed), burnDurationTicks: 5 });
+      const main = params(5);
+      for (let tick = 0; tick <= 30; tick++) {
+        if (tick % 10 === 0) {
+          const arrival = fireArrivalMinutes(g, sc.fire);
+          for (const zone of sc.zones) {
+            const { routes } = findEvacuationRoutes(g, null, zone, { exits: getZoneExits(sc, zone) });
+            for (const route of routes) {
+              if (assessRoute(g, null, route, arrival).status !== 'safe') continue;
+              walked++;
+              const later = g.clone();
+              const p = params(100 + tick);
+              let minutes = 0;
+              let meters = 0;
+              route.path.forEach((c, i) => {
+                const prev = route.path[i - 1] || c;
+                meters += Math.hypot(c.x - prev.x, c.y - prev.y) * g.cellSizeM;
+                while (minutes < meters / WALKING_PACE_M_MIN) {
+                  stepFire(later, p);
+                  minutes += sc.fire.tickMinutes;
+                }
+                assert.notEqual(later.getState(c.x, c.y), BURNING, `${sc.id} tick ${tick}: ${zone.name}`);
+              });
+            }
+          }
+        }
+        stepFire(g, main);
+      }
+    }
+    assert.ok(walked > 50, `only ${walked} safe routes were walked`);
+  });
+});
+
+describe('Route length', () => {
+  test('diagonal steps count at their true length', () => {
+    const g = new FireGrid(11, 11);
+    const r = dijkstraSafeRoute(g, null, { x: 0, y: 0 }, { x: 10, y: 10 });
+    assert.ok(Math.abs(r.distanceM - 10 * Math.SQRT2 * 30) < 1e-6);
+    assert.equal(dijkstraSafeRoute(g, null, { x: 0, y: 0 }, { x: 10, y: 0 }).distanceM, 300);
   });
 });
