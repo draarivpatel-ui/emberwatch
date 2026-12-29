@@ -194,6 +194,7 @@ const requiredFiles = [
   'engine/scenarios.js',
   'engine/export.js',
   'engine/ml-model.js',
+  'engine/map-labels.js',
   'README.md',
   'DEVPOST_SUBMISSION_PACK.md',
 ];

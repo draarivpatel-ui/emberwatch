@@ -21,6 +21,7 @@ const ASSETS = [
   './engine/scenarios.js',
   './engine/export.js',
   './engine/ml-model.js',
+  './engine/map-labels.js',
 ];
 
 // Install: pre-cache all assets

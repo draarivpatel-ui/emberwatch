@@ -49,6 +49,8 @@ import {
   getZoneExits,
 } from './engine/scenarios.js';
 
+import { LINE_HEIGHT, placeName } from './engine/map-labels.js';
+
 import {
   getDefaultModel,
   MODEL_CARD,
@@ -582,7 +584,7 @@ function updateZoneList() {
     return `
       <div class="zone-card priority-${escapeHtml(r.priority)}" data-zone-idx="${idx}">
         <div class="zone-card-header">
-          <span class="zone-name">${escapeHtml(zone.name)}</span>
+          <span class="zone-name">${zoneNumber(zone.name)}${escapeHtml(zone.name)}</span>
           <span class="zone-score priority-${escapeHtml(r.priority)}">${escapeHtml(r.score)}</span>
         </div>
         <div class="zone-meta">
@@ -607,6 +609,11 @@ function updateZoneList() {
   });
 }
 
+/** Place in the priority list, shown there, on the route cards and on the map. */
+function zoneNumber(name) {
+  return `<span class="zone-number">${state.zones.findIndex(z => z.name === name) + 1}</span>`;
+}
+
 function updateRouteList() {
   const container = $('route-list');
 
@@ -615,7 +622,7 @@ function updateRouteList() {
     return;
   }
 
-  container.innerHTML = state.routes.map((route, idx) => {
+  container.innerHTML = state.routes.map(route => {
     const { status, worstAqi, smokeM, fireArrivalMin, spareMin, cutOff, besideFire } = route.safety;
     const statusLabel = status === 'safe' ? 'SAFE' : status === 'caution' ? 'CAUTION' : 'HAZARD';
     const smokeNote = smokeM > 0
@@ -632,7 +639,7 @@ function updateRouteList() {
     return `
       <div class="route-item">
         <div class="route-header">
-          <span class="route-name">Route ${idx + 1}: ${escapeHtml(route.zoneName)} to ${escapeHtml(route.target.name)}</span>
+          <span class="route-name">${zoneNumber(route.zoneName)}${escapeHtml(route.zoneName)} to ${escapeHtml(route.target.name)}</span>
           <span class="route-status ${status}">${statusLabel}</span>
         </div>
         <div class="route-meta">
@@ -647,7 +654,7 @@ function updateRouteList() {
   }).join('') + state.zonesWithoutRoute.map(z => `
       <div class="route-item">
         <div class="route-header">
-          <span class="route-name">${escapeHtml(z.zoneName)}</span>
+          <span class="route-name">${zoneNumber(z.zoneName)}${escapeHtml(z.zoneName)}</span>
           <span class="route-status blocked">NO SAFE ROUTE</span>
         </div>
         <div class="route-meta">${escapeHtml(z.reason)}</div>
@@ -808,6 +815,9 @@ function buildAQIReference() {
 // Canvas Rendering
 // ---------------------------------------------------------------------------
 
+/** Room for the legend and for the wind dial, in CSS pixels. */
+const MAP_KEYS_WIDTH = 130;
+
 function resizeCanvas() {
   // Defer to the next animation frame so CSS grid/flex layout has resolved
   // before we measure the container. On desktop the .main grid uses min-height:0
@@ -835,7 +845,9 @@ function resizeCanvas() {
     state.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (state.grid) {
-      const scaleX = rect.width / state.grid.width;
+      // On wide screens the legend and the wind dial stand beside the map
+      const beside = window.matchMedia('(min-width: 1280px)').matches ? 2 * MAP_KEYS_WIDTH : 0;
+      const scaleX = (rect.width - beside) / state.grid.width;
       const scaleY = rect.height / state.grid.height;
       state.cellPixelSize = Math.max(2, Math.floor(Math.min(scaleX, scaleY)));
       state.canvasOffsetX = Math.floor((rect.width - state.cellPixelSize * state.grid.width) / 2);
@@ -969,32 +981,6 @@ function render() {
     }
   }
 
-  // Draw zones
-  if (state.showZones && state.zones.length > 0) {
-    for (const zone of state.zones) {
-      const px = offsetX + zone.x * cellSize + cellSize / 2;
-      const py = offsetY + zone.y * cellSize + cellSize / 2;
-      const r = state.selectedZoneName === zone.name ? 10 : 7;
-
-      // Zone marker
-      const priorityColors = {
-        IMMEDIATE: '#ff1744',
-        EVACUATE: '#ff4d00',
-        PREPARE: '#ffab00',
-        MONITOR: '#00c853',
-      };
-      const color = priorityColors[zone.risk.priority] || '#888';
-
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-  }
-
   // Draw evacuation routes
   if (state.showRoutes && state.routes.length > 0) {
     for (let i = 0; i < state.routes.length; i++) {
@@ -1042,42 +1028,96 @@ function render() {
     }
   }
 
-  // Draw community names last, so no route crosses them. White on a dark outline
-  // reads on the dark map in both themes and on paper.
-  if (state.showZones) {
-    ctx.font = '600 10px -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.fillStyle = '#fff';
-    const names = [];
-    for (const zone of state.scenario.zones) {
-      const half = ctx.measureText(zone.name).width / 2 + 3;
-      const x = Math.max(half, Math.min(W - half, offsetX + zone.x * cellSize + cellSize / 2));
-      const gap = state.selectedZoneName === zone.name ? 14 : 11;
-      const cy = offsetY + zone.y * cellSize + cellSize / 2;
-      // Above the marker, or the nearest place where it covers no other name
-      const isFree = y => y > 10 && y < H - 3 &&
-        !names.some(n => Math.abs(n.x - x) < n.half + half && Math.abs(n.y - y) < 12);
-      const y = [cy - gap, cy - gap - 13, cy + gap + 8, cy + gap + 21].find(isFree) ?? cy - gap;
-      names.push({ x, y, half });
-      ctx.strokeText(zone.name, x, y);
-      ctx.fillText(zone.name, x, y);
-    }
-  }
+  if (state.showZones && state.zones.length > 0) drawCommunities(ctx, grid, cellSize, offsetX, offsetY);
 
-  // Draw wind direction indicator
-  drawWindIndicator(ctx, W, H);
+  drawWindIndicator();
 }
 
-function drawWindIndicator(ctx, W, H) {
+/**
+ * Draw a numbered marker for every community, with the names under the markers
+ * so that no marker is ever hidden. The number is the place in the priority
+ * list. A name stands right beside its marker or is left out: small maps name
+ * the selected and the most urgent community, larger ones all that fit.
+ */
+function drawCommunities(ctx, grid, cellSize, offsetX, offsetY) {
+  const priorityColors = {
+    IMMEDIATE: '#ff1744',
+    EVACUATE: '#ff4d00',
+    PREPARE: '#ffab00',
+    MONITOR: '#00c853',
+  };
+  const center = p => ({ x: (p.x + 0.5) * cellSize, y: (p.y + 0.5) * cellSize });
+  const dots = state.zones.map((zone, i) => {
+    const selected = zone.name === state.selectedZoneName;
+    return { ...center(zone), r: (cellSize < 5 ? 6 : 8) + (selected ? 1 : 0), zone, number: i + 1, selected };
+  });
+  const shelters = (state.scenario.shelters || []).map(s => ({ ...center(s), r: 8 }));
+  const [first, ...rest] = dots;
+  const byNeed = [...dots.filter(d => d.selected), first, ...(cellSize >= 7 ? rest : [])];
+
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+
+  // White on a dark outline reads on the dark map in both themes and on paper
+  ctx.font = '600 10px -apple-system, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+  ctx.fillStyle = '#fff';
+  const size = { w: grid.width * cellSize, h: grid.height * cellSize };
+  const placed = [];
+  for (const dot of new Set(byNeed)) {
+    const others = [...dots.filter(d => d !== dot), ...shelters];
+    const box = placeName(dot.zone.name, t => ctx.measureText(t).width + 4, dot, others, placed, size);
+    if (!box) continue;
+    placed.push(box);
+    const side = box.x >= dot.x ? 'left' : box.x + box.w <= dot.x ? 'right' : 'center';
+    ctx.textAlign = side;
+    const x = side === 'left' ? box.x + 2 : side === 'right' ? box.x + box.w - 2 : box.x + box.w / 2;
+    box.lines.forEach((line, i) => {
+      const y = box.y + 1 + (i + 0.5) * LINE_HEIGHT;
+      ctx.strokeText(line, x, y);
+      ctx.fillText(line, x, y);
+    });
+  }
+
+  // The most urgent and the selected community on top of the others
+  ctx.textAlign = 'center';
+  ctx.font = `700 ${cellSize < 5 ? 9 : 10}px -apple-system, sans-serif`;
+  for (const dot of [...dots].reverse().sort((a, b) => a.selected - b.selected)) {
+    ctx.beginPath();
+    ctx.arc(dot.x, dot.y, dot.r, 0, Math.PI * 2);
+    ctx.fillStyle = priorityColors[dot.zone.risk.priority] || '#888';
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = dot.selected ? 3 : 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#000';
+    ctx.fillText(dot.number, dot.x, dot.y + 0.5);
+  }
+  ctx.restore();
+}
+
+/** Draw the wind dial on its own canvas, so it never lies on the map. */
+function drawWindIndicator() {
+  const canvas = $('wind-dial');
   const deg = parseFloat($('wind-direction').value);
   const speed = parseFloat($('wind-speed').value);
+  const dpr = window.devicePixelRatio || 1;
+  const theme = document.documentElement.getAttribute('data-theme');
+  const key = [deg, speed, dpr, theme].join();
+  if (state.windDialKey === key) return;
+  state.windDialKey = key;
+
+  canvas.width = Math.round(80 * dpr);
+  canvas.height = Math.round(90 * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (speed === 0) return;
 
-  const cx = W - 60;
-  const cy = 60;
+  const cx = 40;
+  const cy = 40;
   const radius = 30;
 
   // Circle background

@@ -227,34 +227,39 @@
 
         <!-- Canvas Map -->
         <div class="map-container">
-          <canvas id="fire-canvas" width="900" height="600"></canvas>
-          <div class="map-legend" id="map-legend">
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:#1a3a1a"></span>
-              <span>Unburned Fuel</span>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:#ff4d00"></span>
-              <span>Active Fire</span>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:#3a1a0a"></span>
-              <span>Burned Area</span>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:#888"></span>
-              <span>Firebreak</span>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:#cc3333"></span>
-              <span>Retardant</span>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:linear-gradient(90deg,#00e400,#ff0000)"></span>
-              <span>PM2.5 AQI</span>
-            </div>
+          <div class="map-view">
+            <canvas id="fire-canvas" width="900" height="600"></canvas>
           </div>
-          <div class="map-coords" id="map-coords">--, --</div>
+          <div class="map-keys">
+            <div class="map-legend" id="map-legend">
+              <div class="legend-row">
+                <span class="legend-swatch" style="background:#1a3a1a"></span>
+                <span>Unburned Fuel</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-swatch" style="background:#ff4d00"></span>
+                <span>Active Fire</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-swatch" style="background:#3a1a0a"></span>
+                <span>Burned Area</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-swatch" style="background:#888"></span>
+                <span>Firebreak</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-swatch" style="background:#cc3333"></span>
+                <span>Retardant</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-swatch" style="background:linear-gradient(90deg,#00e400,#ff0000)"></span>
+                <span>PM2.5 AQI</span>
+              </div>
+            </div>
+            <canvas class="wind-dial" id="wind-dial" aria-hidden="true"></canvas>
+            <div class="map-coords" id="map-coords">--, --</div>
+          </div>
         </div>
 
         <!-- Charts Row -->

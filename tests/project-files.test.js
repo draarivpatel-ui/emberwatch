@@ -7,6 +7,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { placeName } from '../engine/map-labels.js';
+import { listScenarios } from '../engine/scenarios.js';
 import { readFileSync, existsSync, statSync, readdirSync } from 'fs';
 import { join, dirname, relative } from 'path';
 import { fileURLToPath } from 'url';
@@ -283,5 +285,61 @@ describe('Documentation Constraints', () => {
       assert.ok(content.includes('https://aariv.xyz/emberwatch/'), `${doc} should include the live URL`);
       assert.ok(content.includes('https://youtu.be/VSMvkkIkTKg'), `${doc} should include the demo video URL`);
     }
+  });
+});
+
+describe('Community names on the map', () => {
+  // A little wider than the names are drawn, so a real browser has room to spare
+  const widthOf = (text) => text.length * 5.9 + 4;
+  const mapOf = (sc, cell) => {
+    const dot = (p, r) => ({ x: (p.x + 0.5) * cell, y: (p.y + 0.5) * cell, r });
+    return {
+      dots: sc.zones.map((z) => ({ ...dot(z, 8), name: z.name })),
+      shelters: sc.shelters.map((s) => dot(s, 8)),
+      size: { w: sc.grid.width * cell, h: sc.grid.height * cell },
+    };
+  };
+  const gap = (box, dot) => Math.hypot(
+    Math.max(box.x - dot.x, 0, dot.x - box.x - box.w),
+    Math.max(box.y - dot.y, 0, dot.y - box.y - box.h)
+  ) - dot.r;
+
+  function check(sc, cell, wanted) {
+    const { dots, shelters, size } = mapOf(sc, cell);
+    const placed = [];
+    for (const name of wanted) {
+      const dot = dots.find((d) => d.name === name);
+      const others = [...dots.filter((d) => d !== dot), ...shelters];
+      const box = placeName(name, widthOf, dot, others, placed, size);
+      const at = `${name}, cell ${cell}`;
+      assert.ok(box, `${at}: no room`);
+      assert.equal(box.lines.join(' '), name);
+      assert.ok(gap(box, dot) >= 0 && gap(box, dot) < 5, `${at}: beside its own marker, ${gap(box, dot)}`);
+      for (const o of others) assert.ok(gap(box, o) >= 0, `${at}: covers a marker`);
+      for (const b of placed) {
+        assert.ok(box.x >= b.x + b.w || b.x >= box.x + box.w || box.y >= b.y + b.h || b.y >= box.y + box.h, `${at}: covers a name`);
+      }
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= size.w && box.y + box.h <= size.h, `${at}: leaves the map`);
+      placed.push(box);
+    }
+  }
+
+  test('on a phone any selected and any most urgent community are both named beside their markers', () => {
+    for (const sc of listScenarios()) {
+      for (const a of sc.zones) for (const b of sc.zones) if (a !== b) check(sc, 6, [a.name, b.name]);
+    }
+  });
+
+  test('on a desktop every community is named beside its marker, whatever the order', () => {
+    for (const sc of listScenarios()) {
+      const names = sc.zones.map((z) => z.name);
+      for (const cell of [7, 8, 10, 14]) names.forEach((_, i) => check(sc, cell, [...names.slice(i), ...names.slice(0, i)]));
+    }
+  });
+
+  test('a name with no free place beside its marker is left out, not moved away', () => {
+    const dot = { x: 50, y: 50, r: 8 };
+    const ring = [[70, 50], [30, 50], [50, 28], [50, 72]].map(([x, y]) => ({ x, y, r: 8 }));
+    assert.equal(placeName('Some Community', widthOf, dot, ring, [], { w: 100, h: 100 }), null);
   });
 });
