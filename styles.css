@@ -931,13 +931,25 @@ body {
 
 .zone-card-header {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 4px;
 }
 
+/* Read out by screen readers, not drawn */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* The number on the marker of the same community on the map */
 .zone-number {
+  position: relative;
   display: inline-block;
   min-width: 18px;
   height: 18px;
@@ -1301,7 +1313,7 @@ body {
   .map-container {
     display: flex;
     flex-direction: column;
-    min-height: 330px;
+    min-height: 420px;
   }
 
   .map-view {

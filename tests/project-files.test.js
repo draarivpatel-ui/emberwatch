@@ -342,4 +342,13 @@ describe('Community names on the map', () => {
     const ring = [[70, 50], [30, 50], [50, 28], [50, 72]].map(([x, y]) => ({ x, y, r: 8 }));
     assert.equal(placeName('Some Community', widthOf, dot, ring, [], { w: 100, h: 100 }), null);
   });
+
+  test('screen readers hear what the number on a card stands for', () => {
+    const app = readProjectFile('app.js');
+    const css = readProjectFile('styles.css');
+    assert.match(app, /class="zone-number"><span class="sr-only">Priority <\/span>\$\{/);
+    const rule = css.match(/\.sr-only \{([^}]*)\}/)?.[1] ?? '';
+    assert.match(rule, /clip-path: inset\(50%\)/);
+    assert.doesNotMatch(rule, /display: none|visibility: hidden/, 'these hide it from screen readers too');
+  });
 });

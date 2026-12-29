@@ -17,7 +17,7 @@
 | **Repo URL** | https://github.com/draarivpatel-ui/emberwatch |
 | **Type** | Zero-backend, offline-first static web application |
 | **External Dependencies** | Zero (no CDNs, no runtime packages, no network calls) |
-| **Test Count** | 599 deterministic unit tests, all passing |
+| **Test Count** | 600 deterministic unit tests, all passing |
 | **Check Status** | `npm run check` passes: syntax valid, zero external URLs, zero unseeded randomness, .nojekyll present, docs constraints enforced |
 
 ---
@@ -40,7 +40,7 @@ EmberWatch is a fully offline, deterministic wildfire early-warning workbench th
 
 3. **Physics-Coupled Evacuation Urgency Classifier**: a 2-layer MLP with 5-member bootstrap ensemble trained on-device at load time via seeded gradient descent. Ground-truth labels come from coupled nonlinear wildfire physics (Rothermel fireline arrival, plume AQI exceedance, road bottleneck interactions, wind-gust shifts), not a linear formula. Includes Brier score calibration, reliability bins, and ensemble uncertainty quantification. Held-out: 74.0% accuracy, 70.8% macro F1, 0.3473 Brier, beating both majority-class (44.4% / 15.4% / 1.1120) and distance-only rule (49.6% / 44.5% / 1.0080) baselines on all metrics.
 
-4. **Dijkstra shortest-safe-path routing** with binary min-heap (O((V+E) log V)) to discrete named road exit nodes (1-3 per scenario), avoiding active fire and smoke cells above AQI 150.
+4. **Dijkstra shortest-safe-path routing** with binary min-heap (O((V+E) log V)) to discrete named road exit nodes (1-3 per scenario), avoiding active fire, and smoke cells above AQI 150 except on a first stretch for people who already stand in them.
 
 An interactive 2D cellular automata fire perimeter simulator on HTML5 Canvas ties these models together. Users drop ignition points, draw firebreaks and retardant lines, and watch deterministic fire spread with real-time burned-area and containment telemetry (BURNED cells correctly excluded from containment lines). The UI slope slider is wired directly into the spread engine.
 
@@ -141,7 +141,7 @@ Additionally, the entire application was developed with AI coding assistance (di
 - **Zero external dependencies**: No npm runtime packages, no CDNs, no external fonts, no analytics
 - **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v8, only ever deletes its own caches); fully functional without network
 - **Deterministic**: Seeded PRNG and fixed-seed model training ensure reproducible simulations and identical model weights; unseeded randomness is banned by the check script
-- **599 unit tests**: Comprehensive coverage of fire physics monotonicity, plume/AQI breakpoint continuity, north-south fire/smoke alignment, slope wiring, discrete exit routing, ML training determinism, baseline comparison, Brier calibration, uncertainty quantification, containment correctness, emission rate fuel coupling, characteristic sigma golden validation, and export formats
+- **600 unit tests**: Comprehensive coverage of fire physics monotonicity, plume/AQI breakpoint continuity, north-south fire/smoke alignment, slope wiring, discrete exit routing, ML training determinism, baseline comparison, Brier calibration, uncertainty quantification, containment correctness, emission rate fuel coupling, characteristic sigma golden validation, and export formats
 - **Responsive**: Emergency-ops editorial UI with light and dark themes, tested at 390px and 1280px
 - **Export capable**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins and North-up coordinate signs), CSV (telemetry, risk scores), JSON (full situation report)
 
@@ -151,8 +151,8 @@ Additionally, the entire application was developed with AI coding assistance (di
 
 ```
 npm test
-  tests 599
-  pass 599
+  tests 600
+  pass 600
   fail 0
 ```
 
@@ -206,7 +206,7 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 ## Development Process
 
 - **Solo developer, AI-assisted**: a solo developer directed the project; engine modules, UI, and tests were drafted with an AI coding agent under the developer's direction, with all architecture, model selection, and final decisions made by the human developer.
-- **Automated verification over manual claims**: correctness rests on the 599-test automated suite (`npm test`) and the `npm run check` validator, which enforce syntax, zero external URLs, determinism, path hygiene, and documentation constraints. Reported metrics (74.0% held-out accuracy, 70.8% macro F1, 0.3473 Brier) are measured values produced by the suite.
+- **Automated verification over manual claims**: correctness rests on the 600-test automated suite (`npm test`) and the `npm run check` validator, which enforce syntax, zero external URLs, determinism, path hygiene, and documentation constraints. Reported metrics (74.0% held-out accuracy, 70.8% macro F1, 0.3473 Brier) are measured values produced by the suite.
 - **Audit-driven iteration**: an independent model audit identified concrete weaknesses (decorative ML with linear labels presented as AI, hardcoded emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitle clutter); each fix ships with a regression test.
 - **Honest disclosure**: limitations of the synthetic training data and the model are stated explicitly in the UI, README, and this pack rather than overclaimed.
 
@@ -222,7 +222,7 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 
 4. **Offline-first design**: during wildfires, connectivity fails first. EmberWatch works entirely offline after initial load, directly addressing a real emergency-response constraint.
 
-5. **Deterministic and tested**: 599 passing tests verify monotonicity, containment correctness, breakpoint continuity, routing avoidance, model metrics, baseline superiority, calibration, and reproducibility. Judges can run `npm test` and verify every claim.
+5. **Deterministic and tested**: 600 passing tests verify monotonicity, containment correctness, breakpoint continuity, routing avoidance, model metrics, baseline superiority, calibration, and reproducibility. Judges can run `npm test` and verify every claim.
 
 6. **Zero dependencies**: No CDNs, no trackers, no external requests. The entire application is auditable source code.
 

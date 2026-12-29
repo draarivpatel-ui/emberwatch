@@ -611,7 +611,7 @@ function updateZoneList() {
 
 /** Place in the priority list, shown there, on the route cards and on the map. */
 function zoneNumber(name) {
-  return `<span class="zone-number">${state.zones.findIndex(z => z.name === name) + 1}</span>`;
+  return `<span class="zone-number"><span class="sr-only">Priority </span>${state.zones.findIndex(z => z.name === name) + 1}<span class="sr-only">: </span></span>`;
 }
 
 function updateRouteList() {
