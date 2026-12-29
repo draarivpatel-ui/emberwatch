@@ -734,6 +734,56 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
 }
 
 /**
+ * Judge every community as the page shows it: distance to fire, smoke, routes
+ * and urgency, most urgent first. Shared fire and smoke maps are built once.
+ *
+ * @param {FireGrid} grid
+ * @param {Array} plume
+ * @param {Array} zones - Scenario zones ({ type, x, y, name, populationDensity })
+ * @param {Object} fire - Fire inputs with tickMinutes, for fireArrivalMinutes()
+ * @param {Function} exitsFor - Returns the road exits a zone can use
+ * @returns {Array} Zones with distanceToFireM, aqi, routes and risk added
+ */
+export function assessZones(grid, plume, zones, fire, exitsFor) {
+  const routeMap = buildRouteMap(grid, plume, { maxSafeAQI: 150 });
+  const arrival = fireArrivalMinutes(grid, fire);
+
+  return rankZonesByRisk(zones.map(z => {
+    const distFire = distanceToNearestFire(grid, z.x, z.y);
+    const aqi = plume?.[z.y]?.[z.x]?.aqi || 50;
+    // Smoke above AQI 150 closes a cell (unified threshold across app and docs),
+    // except on a short first stretch out of it.
+    const routeInfo = findEvacuationRoutes(grid, plume, { x: z.x, y: z.y }, {
+      exits: exitsFor(z),
+      routeMap,
+      arrival,
+    });
+    return {
+      ...z,
+      distanceToFireM: distFire === Infinity ? 99999 : distFire,
+      aqi,
+      safeRouteCount: routeInfo.viableRouteCount,
+      routes: routeInfo.routes,
+      noRouteReason: routeInfo.bestRoute ? null : noRouteText(routeInfo.reason, aqi),
+    };
+  }));
+}
+
+function noRouteText(reason, aqi) {
+  const here = aqi > 150 ? `Heavy smoke here, AQI ${aqi}` : null;
+  switch (reason) {
+    case 'start-fire':
+      return 'Fire is burning here';
+    case 'exits-in-smoke':
+      return here ? `${here}, and at every exit it can use` : 'Heavy smoke at every exit it can use';
+    case 'smoke-too-long':
+      return `${here}, and still above AQI 150 everywhere within a ${MAX_SMOKE_WALK_M} m walk`;
+    default:
+      return 'Fire, heavy smoke or water closes every way out';
+  }
+}
+
+/**
  * Choose what to list: the best route of every community in the order given,
  * then for each shelter not yet covered the nearest community with a route to
  * it that is not a hazard, and every community that has no route at all.

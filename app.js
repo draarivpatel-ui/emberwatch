@@ -29,16 +29,10 @@ import {
 } from './engine/plume.js';
 
 import {
-  computeEvacuationRisk,
-  rankZonesByRisk,
-  buildRouteMap,
-  findEvacuationRoutes,
-  fireArrivalMinutes,
+  assessZones,
   listRoutes,
   describeRoutes,
-  MAX_SMOKE_WALK_M,
   WALKING_PACE_M_MIN,
-  distanceToNearestFire,
   RISK_FEATURE_WEIGHTS,
   ZONE_TYPES,
 } from './engine/evacuate.js';
@@ -424,45 +418,10 @@ function computeZoneRisks() {
 
   // Worked out once here and shared by every community, the route panel, the
   // status line and the exports
-  const routeMap = buildRouteMap(state.grid, state.plume, { maxSafeAQI: 150 });
-  const arrival = fireArrivalMinutes(state.grid, {
+  state.zones = assessZones(state.grid, state.plume, state.scenario.zones, {
     ...getFireParams(),
     tickMinutes: state.scenario.fire.tickMinutes || 1,
-  });
-
-  const zones = state.scenario.zones.map(z => {
-    const distFire = distanceToNearestFire(state.grid, z.x, z.y);
-    const plumeCell = state.plume?.[z.y]?.[z.x];
-    const aqi = plumeCell?.aqi || 50;
-
-    // Find and judge routes to the zone's discrete road exit nodes.
-    // Smoke above AQI 150 closes a cell (unified threshold across app and docs),
-    // except on a short first stretch out of it.
-    const exits = getZoneExits(state.scenario, z);
-    const routeInfo = findEvacuationRoutes(state.grid, state.plume, { x: z.x, y: z.y }, {
-      exits,
-      routeMap,
-      arrival,
-    });
-
-    return {
-      ...z,
-      distanceToFireM: distFire === Infinity ? 99999 : distFire,
-      aqi,
-      safeRouteCount: routeInfo.viableRouteCount,
-      routes: routeInfo.routes,
-      noRouteReason: routeInfo.bestRoute ? null : noRouteText(routeInfo.reason, aqi),
-      risk: computeEvacuationRisk({
-        zoneType: z.type,
-        distanceToFireM: distFire === Infinity ? 99999 : distFire,
-        aqi,
-        safeRouteCount: routeInfo.viableRouteCount,
-        populationDensity: z.populationDensity || 0.5,
-      }),
-    };
-  });
-
-  state.zones = rankZonesByRisk(zones);
+  }, z => getZoneExits(state.scenario, z));
   updateZoneList();
   updateMLPanel();
   updateVerdictStrip();
@@ -1538,20 +1497,6 @@ function updateRoutes() {
   state.routes = routes;
   state.zonesWithoutRoute = withoutRoute;
   updateRouteList();
-}
-
-function noRouteText(reason, aqi) {
-  const here = aqi > 150 ? `Heavy smoke here, AQI ${aqi}` : null;
-  switch (reason) {
-    case 'start-fire':
-      return 'Fire is burning here';
-    case 'exits-in-smoke':
-      return here ? `${here}, and at every exit it can use` : 'Heavy smoke at every exit it can use';
-    case 'smoke-too-long':
-      return `${here}, and still above AQI 150 everywhere within a ${MAX_SMOKE_WALK_M} m walk`;
-    default:
-      return 'Fire, heavy smoke or water closes every way out';
-  }
 }
 
 // ---------------------------------------------------------------------------
