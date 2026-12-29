@@ -666,6 +666,15 @@ describe('Urgency of the communities on the page', () => {
     assert.ok(onlyHazard >= 5, `only ${onlyHazard} cases had nothing but a HAZARD route`);
   });
 
+  test('the suburb tour is right about who is IMMEDIATE', () => {
+    const sc = getScenario('WUI_SUBURB_SINGLE_EXIT');
+    assert.match(sc.demoNarrative[2], /Summit Drive as IMMEDIATE priority, along with every other place whose only ways out are hazardous/);
+    const zones = pageZones(sc, start(sc));
+    const trapped = zones.filter((z) => usable(z) === 0);
+    assert.ok(trapped.length > 1 && trapped.some((z) => z.name.startsWith('Summit Drive')));
+    for (const z of trapped) assert.equal(z.risk.priority, 'IMMEDIATE', z.name);
+  });
+
   test('no community starts with a lower label than in the first released version', () => {
     const first = {
       'Oak View Elementary': 'IMMEDIATE', 'Golden Years Retirement': 'IMMEDIATE', 'Canyon Ridge Drive': 'IMMEDIATE',

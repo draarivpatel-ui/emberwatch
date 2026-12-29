@@ -211,11 +211,13 @@ These importances are learned from data, not hand-set. The UI displays them live
 
 **Scoring**: the 0-100 urgency score is the probability-weighted expected priority-band midpoint; the predicted class directly determines the priority label. Each zone card shows a normalized attribution breakdown.
 
+**Which exits count:** an exit counts in the score only if the route to it is SAFE or CAUTION. HAZARD routes are still listed on the page, but a community whose only ways out are HAZARD is scored as having none, so being shown a dangerous way out never makes it look less urgent. That is our own choice, not a published standard. It leans toward warning too much: a place with one good exit and two hazardous ones is scored as a one-exit place.
+
 **Synthetic-data limits (also shown in the UI):** the model is trained on synthetic data generated from physics simulations, not on real wildfire evacuation records. The physics models are simplified representations. Real-world accuracy is unknown and likely lower. False negatives (under-predicting urgency) are the dangerous failure mode. Output must never replace official evacuation orders.
 
 ### Dijkstra Safe Routing to Discrete Road Exits
 
-Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with a **binary min-heap priority queue** (O((V+E) log V) complexity, replacing the previous O(V^2) linear scan). 8-directional movement. Each scenario defines 1-3 named **road exit nodes** (real egress points), and single-exit zones (for example canyon neighborhoods) are served by exactly one exit. When fire or smoke threatens that exit, the zone's viable route count drops to zero and its route-loss risk rises accordingly. Cell costs account for:
+Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with a **binary min-heap priority queue** (O((V+E) log V) complexity, replacing the previous O(V^2) linear scan). 8-directional movement. Each scenario defines 1-3 named **road exit nodes** (real egress points), and single-exit zones (for example canyon neighborhoods) are served by exactly one exit. When fire or smoke closes that exit, or leaves only a HAZARD route to it, the zone's count of usable exits drops to zero and its route-loss risk rises accordingly. Cell costs account for:
 
 - Active fire cells: impassable (infinite cost)
 - Unburnable terrain: impassable
@@ -304,7 +306,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 ## Testing
 
-**582 deterministic unit tests** across 9 test files, all passing:
+**586 deterministic unit tests** across 9 test files, all passing:
 
 | Test File | Tests | Coverage |
 |---|---|---|
@@ -315,7 +317,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/scenarios-export.test.js` | 109 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, slope slider sensitivity across all 4 scenarios, vector wind+slope combination, CSV formula injection and RFC 4180 sanitization, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
 | `tests/barriers.test.js` | 12 | Slanted, short, long, crossing, freehand, and map-edge barrier lines at every angle and in both directions, the corner rule, containment at sealed corners |
-| `tests/route-safety.test.js` | 54 | Smoke on every kind of ground, routes that touch fire, 300 random maps, fire arrival time (never later than the simulated fire), route labels, walking safe routes through the simulated fire, route length, tour narration about routes, walking out of heavy smoke, best label first, listing every community, report contents |
+| `tests/route-safety.test.js` | 58 | Smoke on every kind of ground, routes that touch fire, 300 random maps, fire arrival time (never later than the simulated fire), route labels, walking safe routes through the simulated fire, route length, tour narration about routes, walking out of heavy smoke, best label first, listing every community, report contents, urgency of each community by its own type and usable exits |
 | `tests/project-files.test.js` | 20 | Service worker cache safety (v8), fresh files on install, ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
@@ -425,7 +427,7 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
 - **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
-- **Automated verification**: correctness claims rest on the 582-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
+- **Automated verification**: correctness claims rest on the 586-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 

@@ -281,7 +281,7 @@ export const SCENARIOS = {
       'Wildland-urban interface fires present unique evacuation challenges when neighborhoods ' +
       'have limited road access. This scenario models a suburban development with a single ' +
       'exit road threatened by a wind-driven fire. The evacuation priority classifier identifies ' +
-      'the single-exit neighborhood as highest risk, while the Dijkstra router must find ' +
+      'the single-exit neighborhood as IMMEDIATE priority, while the Dijkstra router must find ' +
       'creative safe corridors through partially compromised road networks.',
 
     grid: { width: 60, height: 40, cellSizeM: 30 },
@@ -345,7 +345,7 @@ export const SCENARIOS = {
     demoNarrative: [
       'Extreme winds drive a fire toward a WUI suburb with limited road access.',
       'Summit Drive is the only exit for 400 homes, creating a critical evacuation bottleneck.',
-      'The risk classifier flags the single-exit neighborhood as IMMEDIATE priority.',
+      'The risk classifier flags Summit Drive as IMMEDIATE priority, along with every other place whose only ways out are hazardous.',
       'Watch the fire front approach while the router searches for safe corridors.',
       'The only way out of Summit Drive starts in heavy smoke; Mountain View Assisted Living is the one place that can leave without crossing it.',
       'This scenario shows why evacuation planning must account for road network topology.',
