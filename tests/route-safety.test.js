@@ -201,6 +201,47 @@ describe('Walking out of heavy smoke at the start', () => {
   });
 });
 
+describe('Lowest cost', () => {
+  test('200 random maps: cost equals an exhaustive search', () => {
+    const rand = createPRNG(41);
+    const states = [UNBURNED, UNBURNED, UNBURNED, UNBURNED, BURNED, FIREBREAK, UNBURNABLE, BURNING];
+    const n = 12;
+    let found = 0;
+    for (let m = 0; m < 200; m++) {
+      const g = new FireGrid(n, n);
+      for (let i = 0; i < g.cells.length; i++) g.cells[i] = states[Math.floor(rand() * states.length)];
+      g.setState(0, 0, UNBURNED);
+      const plume = smoke(n, n, () => rand() * 160);
+      plume[0][0].aqi = 20;
+      const cost = (x, y) => cellCost(g, plume, x, y);
+      // Relax every step again and again until nothing gets cheaper
+      const best = new Float64Array(n * n).fill(Infinity);
+      best[0] = 0;
+      for (let changed = true; changed;) {
+        changed = false;
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const [nx, ny] = [x + dx, y + dy];
+          if ((!dx && !dy) || best[y * n + x] === Infinity || cost(nx, ny) === Infinity) continue;
+          if (dx && dy && (g.getState(nx, y) === BURNING || g.getState(x, ny) === BURNING ||
+              (cost(nx, y) === Infinity && cost(x, ny) === Infinity))) continue;
+          const c = best[y * n + x] + cost(nx, ny) * Math.hypot(dx, dy);
+          if (c < best[ny * n + nx] - 1e-9) { best[ny * n + nx] = c; changed = true; }
+        }
+      }
+      const exits = [{ x: 11, y: 11 }, { x: 11, y: 0 }, { x: 4, y: 9 }];
+      const { routes } = findEvacuationRoutes(g, plume, { x: 0, y: 0 }, { exits });
+      for (const e of exits) {
+        const r = routes.find((q) => q.target.x === e.x && q.target.y === e.y);
+        const want = best[e.y * n + e.x];
+        if (want === Infinity) { assert.equal(r, undefined); continue; }
+        found++;
+        assert.ok(Math.abs(r.totalCost - want) < 1e-6, `map ${m}: ${r.totalCost} against ${want}`);
+      }
+    }
+    assert.ok(found > 100);
+  });
+});
+
 describe('The best label is offered first', () => {
   test('a longer route in the clear comes before a cheaper one beside fire', () => {
     const g = new FireGrid(30, 30);

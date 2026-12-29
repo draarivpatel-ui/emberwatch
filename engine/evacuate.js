@@ -256,6 +256,7 @@ export function cellCost(grid, plume, x, y, options = {}) {
  *                   smoky: 1 where the smoke is over the limit
  *                   burning: 1 where the cell is on fire
  *                   besideFire: 1 where the cell or one of its 8 neighbors burns
+ *                   lowestCost: the cheapest cell outside heavy smoke
  */
 export function buildRouteMap(grid, plume, options = {}) {
   const { width, height } = grid;
@@ -265,11 +266,13 @@ export function buildRouteMap(grid, plume, options = {}) {
   const smoky = new Uint8Array(width * height);
   const burning = new Uint8Array(width * height);
   const besideFire = new Uint8Array(width * height);
+  let lowestCost = Infinity;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = y * width + x;
       cost[idx] = cellCost(grid, plume, x, y, openSmoke);
       if ((plume?.[y]?.[x]?.aqi || 0) > maxSafeAQI) smoky[idx] = 1;
+      else if (cost[idx] < lowestCost) lowestCost = cost[idx];
       if (grid.cells[idx] !== CELL_STATE.BURNING) continue;
       burning[idx] = 1;
       for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++) {
@@ -279,7 +282,7 @@ export function buildRouteMap(grid, plume, options = {}) {
       }
     }
   }
-  return { cost, smoky, burning, besideFire };
+  return { cost, smoky, burning, besideFire, lowestCost };
 }
 
 /**
@@ -379,7 +382,8 @@ const HEAVY_SMOKE_FACTOR = 2;
  * min-heap, O((V + E) log V). Never enters fire or water. Heavy smoke is open
  * only as one unbroken first stretch: people who already stand in it may walk
  * the shortest way out, up to MAX_SMOKE_WALK_M, and once in clean air the
- * route never goes back.
+ * route never goes back. The queue is ordered by cost so far plus the least
+ * the rest can cost (A*), which finds the same lowest cost with less searching.
  *
  * @param {FireGrid} grid
  * @param {Object} map - Result of buildRouteMap()
@@ -421,6 +425,24 @@ function searchRoutes(grid, map, startIdx, targets, arrival = null) {
     }
   };
 
+  // Leave out exits nobody can enter, or the search floods the whole map
+  const open = new Set(targets.filter(i => map.cost[i] !== Infinity && !map.smoky[i] &&
+    !(arrival && map.besideFire[i])));
+  // With many targets (the map edge) working out the estimate costs more than it saves
+  const goals = open.size <= 8 ? [...open].map(i => [i % width, Math.floor(i / width)]) : [];
+  const atLeast = (idx) => {
+    if (goals.length === 0) return 0;
+    const x = idx % width;
+    const y = (idx - x) / width;
+    let least = Infinity;
+    for (const [gx, gy] of goals) {
+      const ax = Math.abs(gx - x);
+      const ay = Math.abs(gy - y);
+      least = Math.min(least, Math.max(ax, ay) + (Math.SQRT2 - 1) * Math.min(ax, ay));
+    }
+    return least * map.lowestCost * (1 - 1e-9);
+  };
+
   if (map.smoky[startIdx]) {
     // Shortest walk out of the smoke, then on from every clean cell it reaches
     const smokeM = new Float64Array(total).fill(Infinity);
@@ -450,16 +472,13 @@ function searchRoutes(grid, map, startIdx, targets, arrival = null) {
         }
       });
     }
-    for (const n of cleanCells) queue.push(dist[n], n);
+    for (const n of cleanCells) queue.push(dist[n] + atLeast(n), n);
     if (cleanCells.size > 0) tooFar = false;
   } else {
     dist[startIdx] = 0;
     queue.push(0, startIdx);
   }
 
-  // Leave out exits nobody can enter, or the search floods the whole map
-  const open = new Set(targets.filter(i => map.cost[i] !== Infinity && !map.smoky[i] &&
-    !(arrival && map.besideFire[i])));
   while (queue.size > 0 && open.size > 0) {
     const [, idx] = queue.pop();
     if (visited[idx]) continue;
@@ -471,7 +490,7 @@ function searchRoutes(grid, map, startIdx, targets, arrival = null) {
       dist[n] = d;
       prev[n] = idx;
       walkedM[n] = walkedM[idx] + length * cellSizeM;
-      queue.push(d, n);
+      queue.push(d + atLeast(n), n);
     });
   }
   return { dist, prev, tooFar };
