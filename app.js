@@ -662,7 +662,7 @@ function updateRouteList() {
     const { status, worstAqi, smokeM, fireArrivalMin, cutOff, besideFire } = route.safety;
     const statusLabel = status === 'safe' ? 'SAFE' : status === 'caution' ? 'CAUTION' : 'HAZARD';
     const smokeNote = smokeM > 0
-      ? `Starts in heavy smoke: ${Math.round(smokeM)} m, ${formatWalk(smokeM)}, to clean air | `
+      ? `Starts in heavy smoke: ${Math.round(smokeM)} m, ${formatWalk(smokeM)}, before AQI falls to 150 or less | `
       : '';
     const fireNote = besideFire
       ? 'Fire is beside it now'
@@ -1551,7 +1551,7 @@ function noRouteText(reason, aqi) {
     case 'exits-in-smoke':
       return here ? `${here}, and at every exit it can use` : 'Heavy smoke at every exit it can use';
     case 'smoke-too-long':
-      return `${here}, with no clean air within ${MAX_SMOKE_WALK_M} m on foot`;
+      return `${here}, and still above AQI 150 everywhere within a ${MAX_SMOKE_WALK_M} m walk`;
     default:
       return 'Fire, heavy smoke or water closes every way out';
   }
