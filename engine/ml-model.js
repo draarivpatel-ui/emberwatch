@@ -58,7 +58,7 @@ export const FEATURE_DESCRIPTIONS = {
   fireProximity: 'Distance to nearest active fire cell (normalized 0-1, closer = higher)',
   smokeSeverity: 'PM2.5 AQI at zone centroid (normalized 0-1 over 0-300 AQI)',
   zoneVulnerability: 'Base vulnerability of facility type (0-1)',
-  routeAvailability: 'Egress route risk from discrete road exits (0-1, fewer exits = higher)',
+  routeAvailability: 'Egress route risk from discrete road exits (0-1, fewer usable exits = higher)',
   populationDensity: 'Relative population in zone (0-1)',
 };
 

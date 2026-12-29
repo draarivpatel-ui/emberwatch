@@ -636,6 +636,7 @@ describe('Urgency of the communities on the page', () => {
     applyScenario(grid, sc);
     return grid;
   };
+  const usable = (z) => z.routes.filter((r) => r.safety.status !== 'blocked').length;
 
   test('each community is scored as the kind of place it is', () => {
     for (const sc of listScenarios()) {
@@ -643,6 +644,45 @@ describe('Urgency of the communities on the page', () => {
         assert.equal(z.risk.zoneType, z.type, z.name);
         assert.equal(z.risk.score, computeEvacuationRisk({ ...z, zoneType: z.type }).score, z.name);
       }
+    }
+  });
+
+  test('an exit reached only by a HAZARD route does not make a community less urgent', () => {
+    let onlyHazard = 0;
+    for (const sc of listScenarios()) {
+      const grid = start(sc);
+      const random = createPRNG(7);
+      for (let tick = 0; tick <= 30; tick++) {
+        if (tick) stepFire(grid, { ...sc.fire, random, burnDurationTicks: 5 });
+        if (tick % 10) continue;
+        for (const z of pageZones(sc, grid)) {
+          const expected = computeEvacuationRisk({ ...z, zoneType: z.type, safeRouteCount: usable(z) });
+          assert.equal(z.risk.score, expected.score, `${z.name} tick ${tick}`);
+          assert.equal(z.risk.priority, expected.priority, `${z.name} tick ${tick}`);
+          if (z.routes.length && !usable(z)) onlyHazard++;
+        }
+      }
+    }
+    assert.ok(onlyHazard >= 5, `only ${onlyHazard} cases had nothing but a HAZARD route`);
+  });
+
+  test('no community starts with a lower label than in the first released version', () => {
+    const first = {
+      'Oak View Elementary': 'IMMEDIATE', 'Golden Years Retirement': 'IMMEDIATE', 'Canyon Ridge Drive': 'IMMEDIATE',
+      'Sunset Hills Neighborhood': 'IMMEDIATE', 'Valley Medical Center': 'EVACUATE',
+      'Highway 71 Business District': 'IMMEDIATE', 'County Road 142': 'IMMEDIATE',
+      'Pecan Grove Ranch Homes': 'EVACUATE', 'Prairie View Charter School': 'MONITOR',
+      'Riverbend Valley Homes': 'PREPARE', 'Cascade Mountain School': 'PREPARE',
+      'Evergreen Senior Living': 'PREPARE', 'Valley General Hospital': 'PREPARE',
+      'Summit Drive (Single Exit)': 'IMMEDIATE', 'Summit Ridge Neighborhood': 'IMMEDIATE',
+      'Meadow View Estates': 'IMMEDIATE', 'Foothills Elementary': 'EVACUATE',
+      'Mountain View Assisted Living': 'PREPARE', 'Foothills Medical Center': 'PREPARE',
+    };
+    const order = ['MONITOR', 'PREPARE', 'EVACUATE', 'IMMEDIATE'];
+    const zones = listScenarios().flatMap((sc) => pageZones(sc, start(sc)));
+    assert.equal(zones.length, Object.keys(first).length);
+    for (const z of zones) {
+      assert.ok(order.indexOf(z.risk.priority) >= order.indexOf(first[z.name]), `${z.name}: ${first[z.name]} to ${z.risk.priority}`);
     }
   });
 });

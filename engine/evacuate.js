@@ -100,7 +100,7 @@ export const RISK_FEATURE_WEIGHTS = Object.fromEntries(
  * @param {string} params.zoneType - One of ZONE_TYPES keys
  * @param {number} params.distanceToFireM - Distance to nearest active fire (meters)
  * @param {number} params.aqi - PM2.5 AQI at zone location
- * @param {number} params.safeRouteCount - Number of safe evacuation routes available
+ * @param {number} params.safeRouteCount - Number of exits with a SAFE or CAUTION route
  * @param {number} params.populationDensity - Relative population density (0-1)
  * @param {number} params.maxFireDistanceM - Distance at which fire proximity risk = 0 (default 5000m)
  * @returns {Object} Risk score, priority, model probabilities, and feature breakdown
@@ -665,8 +665,9 @@ const STATUS_RANK = { safe: 0, caution: 1, blocked: 2 };
  * @param {Array<{x: number, y: number, name?: string}>} [options.exits] - Discrete road exit nodes
  * @param {Float64Array} [options.arrival] - Result of fireArrivalMinutes()
  * @param {Object} [options.routeMap] - Result of buildRouteMap(), to share it
- * @returns {Object} { bestRoute, viableRouteCount, routes, reason } where reason
- *   says why there is no route: start-fire, exits-in-smoke, smoke-too-long, cut-off
+ * @returns {Object} { bestRoute, viableRouteCount, usableRouteCount, routes, reason }
+ *   where usableRouteCount leaves out HAZARD routes and reason says why there is
+ *   no route: start-fire, exits-in-smoke, smoke-too-long, cut-off
  */
 export function findEvacuationRoutes(grid, plume, start, options = {}) {
   const { width, height } = grid;
@@ -689,7 +690,7 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
   }
   targets = targets.filter(t => grid.inBounds(t.x, t.y));
 
-  const none = reason => ({ bestRoute: null, viableRouteCount: 0, routes: [], reason });
+  const none = reason => ({ bestRoute: null, viableRouteCount: 0, usableRouteCount: 0, routes: [], reason });
   if (!grid.inBounds(start.x, start.y) || targets.length === 0) return none('cut-off');
   if (grid.getState(start.x, start.y) === CELL_STATE.BURNING) return none('start-fire');
 
@@ -729,6 +730,7 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
   return {
     bestRoute: routes[0],
     viableRouteCount: routes.length,
+    usableRouteCount: routes.filter(r => r.safety?.status !== 'blocked').length,
     routes: routes.slice(0, 5), // Top 5 routes
   };
 }
@@ -762,7 +764,8 @@ export function assessZones(grid, plume, zones, fire, exitsFor) {
       ...z,
       distanceToFireM: distFire === Infinity ? 99999 : distFire,
       aqi,
-      safeRouteCount: routeInfo.viableRouteCount,
+      // Our own choice: a HAZARD route is shown, but its exit does not count
+      safeRouteCount: routeInfo.usableRouteCount,
       routes: routeInfo.routes,
       noRouteReason: routeInfo.bestRoute ? null : noRouteText(routeInfo.reason, aqi),
     };
