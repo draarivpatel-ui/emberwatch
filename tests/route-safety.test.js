@@ -12,6 +12,7 @@ import {
   dijkstraSafeRoute,
   findEvacuationRoutes,
   fireArrivalMinutes,
+  MAX_SMOKE_WALK_M,
   WALKING_PACE_M_MIN,
 } from '../engine/evacuate.js';
 import { applyScenario, getScenario, getZoneExits, listScenarios } from '../engine/scenarios.js';
@@ -72,13 +73,12 @@ describe('Routes never touch fire', () => {
     assert.equal(dijkstraSafeRoute(g, clear, { x: 0, y: 0 }, { x: 6, y: 6 }).found, false);
   });
 
-  test('no safe route is claimed from a start that is burning or in heavy smoke', () => {
+  test('no route is claimed from a burning start', () => {
     const g = new FireGrid(7, 7);
-    const smoky = smoke(7, 7, (x, y) => (x === 0 && y === 0 ? 400 : 20));
-    assert.equal(dijkstraSafeRoute(g, smoky, { x: 0, y: 0 }, { x: 6, y: 6 }).found, false);
-    assert.equal(dijkstraSafeRoute(g, smoky, { x: 0, y: 0 }, { x: 0, y: 0 }).found, false);
     g.setState(0, 0, BURNING);
-    assert.equal(dijkstraSafeRoute(g, clear, { x: 0, y: 0 }, { x: 6, y: 6 }).found, false);
+    const r = dijkstraSafeRoute(g, clear, { x: 0, y: 0 }, { x: 6, y: 6 });
+    assert.equal(r.found, false);
+    assert.equal(r.reason, 'start-fire');
   });
 
   test('a route does not slip between two closed cells that touch at a corner', () => {
@@ -103,7 +103,7 @@ describe('Routes never touch fire', () => {
     }
   });
 
-  test('300 random maps: every route found stays clear of fire and heavy smoke', () => {
+  test('300 random maps: no route touches fire or goes back into heavy smoke', () => {
     const rand = createPRNG(99);
     const states = [UNBURNED, UNBURNED, UNBURNED, UNBURNED, UNBURNED, BURNED, BURNED, FIREBREAK, RETARDANT, UNBURNABLE, BURNING];
     let found = 0;
@@ -114,8 +114,10 @@ describe('Routes never touch fire', () => {
       const r = dijkstraSafeRoute(g, plume, { x: 0, y: 0 }, { x: 11, y: 11 });
       if (!r.found) continue;
       found++;
+      let outOfSmoke = false;
       r.path.forEach((p, i) => {
-        assert.ok(plume[p.y][p.x].aqi <= 150, `map ${n}: heavy smoke at ${p.x},${p.y}`);
+        if (plume[p.y][p.x].aqi <= 150) outOfSmoke = true;
+        else assert.ok(!outOfSmoke, `map ${n}: back into heavy smoke at ${p.x},${p.y}`);
         assert.notEqual(g.getState(p.x, p.y), BURNING, `map ${n}: fire at ${p.x},${p.y}`);
         if (i === 0) return;
         const q = r.path[i - 1];
@@ -124,6 +126,127 @@ describe('Routes never touch fire', () => {
       });
     }
     assert.ok(found > 20, `only ${found} maps had a route, the check needs more`);
+  });
+});
+
+describe('Walking out of heavy smoke at the start', () => {
+  const W = 30;
+  const end = { x: W - 1, y: 1 };
+  /** A corridor with heavy smoke over the first n cells. */
+  const corridor = (n, aqi = 400) => smoke(W, 3, (x) => (x < n ? aqi : 20));
+  const go = (plume, g = new FireGrid(W, 3), extra = {}) =>
+    findEvacuationRoutes(g, plume, { x: 0, y: 1 }, { exits: [end], arrival: new Float64Array(W * 3).fill(Infinity), ...extra });
+
+  test('a short walk out is allowed, measured to clean air, and never called safe', () => {
+    for (const [cells, status] of [[1, 'caution'], [2, 'caution'], [3, 'blocked'], [10, 'blocked']]) {
+      const { bestRoute } = go(corridor(cells));
+      assert.equal(bestRoute.safety.smokeM, cells * 30);
+      assert.equal(bestRoute.safety.status, status, `${cells} smoky cells`);
+    }
+    assert.equal(go(corridor(0)).bestRoute.safety.smokeM, 0);
+    assert.equal(go(corridor(0)).bestRoute.safety.status, 'safe');
+  });
+
+  test('the walk out may be 400 m and no longer', () => {
+    assert.equal(MAX_SMOKE_WALK_M, 400);
+    assert.ok(go(corridor(13)).bestRoute, '390 m is within the limit');
+    const far = go(corridor(14));
+    assert.equal(far.bestRoute, null);
+    assert.equal(far.viableRouteCount, 0);
+    assert.equal(far.reason, 'smoke-too-long');
+  });
+
+  test('once in clean air the route never goes back into heavy smoke', () => {
+    const second = smoke(W, 3, (x) => (x < 2 || x === 15 ? 400 : 20));
+    const r = go(second);
+    assert.equal(r.bestRoute, null);
+    assert.equal(r.reason, 'cut-off');
+    const gap = smoke(W, 3, (x, y) => (x < 2 || (x === 15 && y !== 0) ? 400 : 20));
+    const around = go(gap).bestRoute;
+    assert.ok(around.path.some((p) => p.x === 15 && p.y === 0), 'takes the clean gap');
+  });
+
+  test('smoke at the exit itself leaves no route, even one step away', () => {
+    const g = new FireGrid(5, 5);
+    const r = findEvacuationRoutes(g, smoke(5, 5, () => 400), { x: 1, y: 1 }, { exits: [{ x: 1, y: 2 }] });
+    assert.equal(r.bestRoute, null);
+    assert.equal(r.reason, 'exits-in-smoke');
+  });
+
+  test('the walk out of smoke never touches fire or water', () => {
+    const g = new FireGrid(W, 3);
+    g.setState(1, 1, BURNING);
+    g.setState(1, 0, UNBURNABLE);
+    g.setState(1, 2, UNBURNABLE);
+    assert.equal(go(corridor(4), g).bestRoute, null);
+  });
+
+  test('it leaves the smoke by the short way when the long way saves little', () => {
+    const g = new FireGrid(12, 12);
+    const plume = smoke(12, 12, (x, y) => (y >= 5 && x >= 3 && x <= 8 ? 400 : 20));
+    const r = findEvacuationRoutes(g, plume, { x: 4, y: 8 }, { exits: [{ x: 6, y: 0 }], arrival: fireArrivalMinutes(g, {}) });
+    assert.ok(r.bestRoute.safety.smokeM <= 30 * Math.SQRT2 * 2);
+  });
+
+  test('a stale route is judged by the same rule', () => {
+    const g = new FireGrid(W, 3);
+    const route = go(corridor(0)).bestRoute;
+    assert.equal(assessRoute(g, corridor(2), route).status, 'caution');
+    assert.equal(assessRoute(g, corridor(3), route).status, 'blocked');
+    assert.equal(assessRoute(g, smoke(W, 3, () => 400), route).status, 'blocked');
+    assert.equal(assessRoute(g, smoke(W, 3, (x) => (x === 9 ? 400 : 20)), route).status, 'blocked');
+  });
+});
+
+describe('The best label is offered first', () => {
+  test('a longer route in the clear comes before a cheaper one beside fire', () => {
+    const g = new FireGrid(30, 30);
+    g.setState(12, 16, BURNING);
+    g.cells.forEach((s, i) => { if (s === UNBURNED) g.fuelLoad[i] = 0; });
+    const { routes, viableRouteCount } = findEvacuationRoutes(g, null, { x: 15, y: 15 }, {
+      exits: [{ x: 12, y: 15, name: 'Near' }, { x: 29, y: 15, name: 'Far' }],
+      arrival: fireArrivalMinutes(g, {}),
+    });
+    assert.equal(viableRouteCount, 2);
+    assert.equal(routes[0].target.name, 'Far');
+    assert.equal(routes[0].safety.status, 'safe');
+    assert.equal(routes[1].safety.status, 'blocked');
+    assert.ok(routes[1].totalCost < routes[0].totalCost);
+  });
+
+  test('with one exit, a way around the flames beats the shortest way beside them', () => {
+    const g = new FireGrid(30, 30);
+    g.setState(15, 16, BURNING);
+    g.cells.forEach((s, i) => { if (s === UNBURNED) g.fuelLoad[i] = 0; });
+    const arrival = fireArrivalMinutes(g, {});
+    const exits = [{ x: 28, y: 15 }];
+    assert.equal(assessRoute(g, null, dijkstraSafeRoute(g, null, { x: 2, y: 15 }, exits[0]), arrival).status, 'blocked');
+    const { bestRoute } = findEvacuationRoutes(g, null, { x: 2, y: 15 }, { exits, arrival });
+    assert.equal(bestRoute.safety.status, 'safe');
+  });
+
+  test('all scenarios, 70 ticks: no exit has a better label than the route offered', () => {
+    const rank = { safe: 0, caution: 1, blocked: 2 };
+    for (const sc of listScenarios()) {
+      const g = new FireGrid(sc.grid.width, sc.grid.height, sc.grid.cellSizeM);
+      applyScenario(g, sc);
+      const random = createPRNG(3);
+      for (let tick = 0; tick <= 70; tick++) {
+        if (tick % 7 === 0) {
+          const arrival = fireArrivalMinutes(g, sc.fire);
+          for (const zone of sc.zones) {
+            const exits = getZoneExits(sc, zone);
+            const best = findEvacuationRoutes(g, null, zone, { exits, arrival }).bestRoute;
+            for (const exit of exits) {
+              const r = dijkstraSafeRoute(g, null, zone, exit);
+              if (!r.found) continue;
+              assert.ok(rank[best.safety.status] <= rank[assessRoute(g, null, r, arrival).status]);
+            }
+          }
+        }
+        stepFire(g, { ...sc.fire, random, burnDurationTicks: 5 });
+      }
+    }
   });
 });
 
@@ -306,27 +429,83 @@ describe('Tour narration about routes matches the router', () => {
     });
     return Object.fromEntries(sc.zones.map((z) => [
       z.name,
-      findEvacuationRoutes(g, plume, z, { exits: getZoneExits(sc, z) }).bestRoute?.target.name || null,
+      findEvacuationRoutes(g, plume, z, {
+        exits: getZoneExits(sc, z),
+        arrival: fireArrivalMinutes(g, sc.fire),
+      }).bestRoute,
     ]));
   }
 
-  test('California: only Valley Medical Center has a route, to North Ridge Shelter', () => {
-    const { 'Valley Medical Center': open, ...rest } = tourRoutes('CALIFORNIA_CHAPARRAL');
-    assert.equal(open, 'North Ridge Shelter');
-    assert.ok(Object.values(rest).every((r) => r === null));
-    assert.match(getScenario('CALIFORNIA_CHAPARRAL').demoNarrative[4], /Valley Medical Center.*North Ridge Shelter/);
+  const exitOf = (route) => route?.target.name;
+
+  test('California: only Canyon Ridge Drive has no route, the others reach North Ridge Shelter', () => {
+    const { 'Canyon Ridge Drive': canyon, ...rest } = tourRoutes('CALIFORNIA_CHAPARRAL');
+    assert.equal(canyon, null);
+    for (const [name, r] of Object.entries(rest)) assert.equal(exitOf(r), 'North Ridge Shelter', name);
+    assert.match(getScenario('CALIFORNIA_CHAPARRAL').demoNarrative[4], /^Canyon Ridge Drive has no safe route.*North Ridge Shelter/);
   });
 
-  test('Midwest: Pecan Grove and Highway 71 have none, Prairie View goes to the Community Center', () => {
+  test('Midwest: Pecan Grove and Highway 71 start in heavy smoke, Prairie View goes to the Community Center', () => {
     const r = tourRoutes('MIDWEST_GRASSFIRE');
-    assert.equal(r['Pecan Grove Ranch Homes'], null);
-    assert.equal(r['Highway 71 Business District'], null);
-    assert.equal(r['Prairie View Charter School'], 'Community Center Shelter');
+    assert.ok(r['Pecan Grove Ranch Homes'].safety.smokeM > 0);
+    assert.ok(r['Highway 71 Business District'].safety.smokeM > 0);
+    assert.equal(r['Prairie View Charter School'].safety.smokeM, 0);
+    assert.equal(exitOf(r['Prairie View Charter School']), 'Community Center Shelter');
   });
 
-  test('WUI suburb: only Mountain View Assisted Living has a route', () => {
+  test('WUI suburb: only Mountain View Assisted Living leaves without crossing heavy smoke', () => {
     const { 'Mountain View Assisted Living': open, ...rest } = tourRoutes('WUI_SUBURB_SINGLE_EXIT');
-    assert.ok(open);
-    assert.ok(Object.values(rest).every((r) => r === null));
+    assert.equal(open.safety.smokeM, 0);
+    for (const [name, r] of Object.entries(rest)) assert.ok(r.safety.smokeM > 0, name);
+  });
+});
+
+describe('Communities in heavy smoke at the start keep a labeled way out', () => {
+  /** Conditions as the page shows them on load, before any tick. */
+  function startRoutes(id) {
+    const sc = getScenario(id);
+    const { width, height, cellSizeM } = sc.grid;
+    const g = new FireGrid(width, height, cellSizeM);
+    applyScenario(g, sc);
+    const fb = computeFireBehavior(sc.fire);
+    const [src] = sc.ignitions;
+    const plume = plumeGrid({
+      ...sc.plume,
+      emissionRateGs: Math.max(estimateEmissionRate(fb, cellSizeM), sc.plume.emissionRateGs * 0.1),
+      windDirectionDeg: sc.fire.windDirectionDeg,
+      sourceX: src.x * cellSizeM,
+      sourceY: src.y * cellSizeM,
+      gridWidth: width,
+      gridHeight: height,
+      cellSizeM,
+    });
+    const arrival = fireArrivalMinutes(g, sc.fire);
+    return (name) => {
+      const z = sc.zones.find((zone) => zone.name === name);
+      assert.ok(plume[z.y][z.x].aqi > 150, `${name} stands in heavy smoke`);
+      return findEvacuationRoutes(g, plume, z, { exits: getZoneExits(sc, z), arrival });
+    };
+  }
+
+  for (const [id, names] of Object.entries({
+    CALIFORNIA_CHAPARRAL: ['Oak View Elementary', 'Golden Years Retirement', 'Sunset Hills Neighborhood'],
+    MIDWEST_GRASSFIRE: ['Pecan Grove Ranch Homes', 'Highway 71 Business District'],
+    WUI_SUBURB_SINGLE_EXIT: ['Summit Drive (Single Exit)', 'Foothills Elementary', 'Summit Ridge Neighborhood', 'Meadow View Estates'],
+  })) {
+    test(`${id}: ${names.join(', ')}`, () => {
+      const at = startRoutes(id);
+      for (const name of names) {
+        const { safety } = at(name).bestRoute;
+        assert.notEqual(safety.status, 'safe', name);
+        assert.equal(safety.cutOff, false, `${name}: the fire cannot get there first`);
+        assert.ok(safety.smokeM > 0 && safety.smokeM <= MAX_SMOKE_WALK_M, name);
+      }
+    });
+  }
+
+  test('Canyon Ridge Drive has none, because its only exit is in heavy smoke', () => {
+    const r = startRoutes('CALIFORNIA_CHAPARRAL')('Canyon Ridge Drive');
+    assert.equal(r.bestRoute, null);
+    assert.equal(r.reason, 'exits-in-smoke');
   });
 });

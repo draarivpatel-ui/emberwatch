@@ -292,16 +292,11 @@ export const NEIGHBOR_STEPS = [
 /**
  * Rate of spread in cells per tick from one cell to a neighbor: directional
  * Rothermel rate, faster uphill, scaled by the fuel in the target cell.
+ * dirRos is directionalRos() for the azimuth of the step, in m/min.
  */
-export function cellSpreadRate(grid, x, y, step, fireBehavior, tickMinutes) {
+export function cellSpreadRate(grid, x, y, step, dirRos, tickMinutes) {
   const nx = x + step.dx;
   const ny = y + step.dy;
-  const dirRos = directionalRos(
-    fireBehavior.headRosMMin,
-    fireBehavior.lengthToBreadthRatio,
-    step.az,
-    fireBehavior.effectiveSpreadDirectionDeg
-  );
   const dirRosCellsPerTick = (dirRos * tickMinutes) / grid.cellSizeM;
   const slope = cellSlope(grid, x, y, nx, ny);
   const slopeMultiplier = 1 + Math.max(0, slope) * 0.05; // uphill accelerates
@@ -346,6 +341,12 @@ export function stepFire(grid, params) {
     deadFuelMoisture,
   });
 
+  // Directional rate of spread for each of the 8 neighbor steps
+  const steps = NEIGHBOR_STEPS.map(step => ({
+    ...step,
+    ros: directionalRos(fb.headRosMMin, fb.lengthToBreadthRatio, step.az, fb.effectiveSpreadDirectionDeg),
+  }));
+
   const newIgnitions = [];
   const stillBurning = [];
 
@@ -364,7 +365,7 @@ export function stepFire(grid, params) {
       stillBurning.push([x, y]);
 
       // Attempt to spread to 8 neighbors
-      for (const n of NEIGHBOR_STEPS) {
+      for (const n of steps) {
         const nx = x + n.dx;
         const ny = y + n.dy;
         if (!grid.inBounds(nx, ny)) continue;
@@ -380,7 +381,7 @@ export function stepFire(grid, params) {
         if (grid.isCornerSealed(x, y, nx, ny)) continue;
 
         // Effective spread rate to this cell
-        const effectiveRos = cellSpreadRate(grid, x, y, n, fb, tickMinutes);
+        const effectiveRos = cellSpreadRate(grid, x, y, n, n.ros, tickMinutes);
 
         // Probability of ignition this tick = effective ROS (capped at 1)
         // This is deterministic given the PRNG

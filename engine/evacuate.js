@@ -9,7 +9,7 @@
  */
 
 import { aqiSeverityLevel } from './plume.js';
-import { computeFireBehavior } from './rothermel.js';
+import { computeFireBehavior, directionalRos } from './rothermel.js';
 import { CELL_STATE, NEIGHBOR_STEPS, cellSpreadRate } from './cellular.js';
 import {
   getDefaultModel,
@@ -249,15 +249,48 @@ export function cellCost(grid, plume, x, y, options = {}) {
 }
 
 /**
+ * Everything the route search needs to know about each cell, worked out once
+ * so that all communities can share it.
+ *
+ * @returns {Object} cost: cost to enter, smoke included, Infinity for fire and water
+ *                   smoky: 1 where the smoke is over the limit
+ *                   burning: 1 where the cell is on fire
+ *                   besideFire: 1 where the cell or one of its 8 neighbors burns
+ */
+export function buildRouteMap(grid, plume, options = {}) {
+  const { width, height } = grid;
+  const maxSafeAQI = options.maxSafeAQI ?? 150;
+  const openSmoke = { ...options, maxSafeAQI: Infinity };
+  const cost = new Float64Array(width * height);
+  const smoky = new Uint8Array(width * height);
+  const burning = new Uint8Array(width * height);
+  const besideFire = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x;
+      cost[idx] = cellCost(grid, plume, x, y, openSmoke);
+      if ((plume?.[y]?.[x]?.aqi || 0) > maxSafeAQI) smoky[idx] = 1;
+      if (grid.cells[idx] !== CELL_STATE.BURNING) continue;
+      burning[idx] = 1;
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+          besideFire[ny * width + nx] = 1;
+        }
+      }
+    }
+  }
+  return { cost, smoky, burning, besideFire };
+}
+
+/**
  * True if a diagonal step is closed to people: it would brush the corner of a
  * burning cell, or squeeze between two closed cells that touch at a corner.
+ * Heavy smoke counts as closed except on the first stretch out of it.
  */
-function isStepClosed(grid, plume, x0, y0, x1, y1, options) {
-  if (x0 === x1 || y0 === y1) return false;
-  if (grid.getState(x1, y0) === CELL_STATE.BURNING ||
-      grid.getState(x0, y1) === CELL_STATE.BURNING) return true;
-  return cellCost(grid, plume, x1, y0, options) === Infinity &&
-    cellCost(grid, plume, x0, y1, options) === Infinity;
+function isStepClosed(map, sideA, sideB, inSmoke) {
+  if (map.burning[sideA] || map.burning[sideB]) return true;
+  const closed = i => map.cost[i] === Infinity || (!inSmoke && map.smoky[i] === 1);
+  return closed(sideA) && closed(sideB);
 }
 
 /**
@@ -325,10 +358,139 @@ function pathLengthM(path, cellSizeM) {
   return cells * cellSizeM;
 }
 
+/** Assumed walking pace of people on a route, in meters per minute (4.8 km/h). */
+export const WALKING_PACE_M_MIN = 80;
+
+/** A route the fire could reach within this many minutes is never called safe. */
+export const FIRE_MARGIN_MIN = 30;
+
+/** Longest walk through heavy smoke a route may start with: 5 minutes on foot. */
+export const MAX_SMOKE_WALK_M = 400;
+
+/** A longer first walk through heavy smoke than this (1 minute) is a hazard. */
+export const SMOKE_CAUTION_M = 80;
+
+/** Heavy smoke costs this many times its usual cost, to favor the short way out. */
+const HEAVY_SMOKE_FACTOR = 2;
+
 /**
- * Dijkstra shortest-safe-path algorithm on the fire grid.
- * Uses a binary min-heap priority queue for O((V + E) log V) complexity.
- * Avoids active fire, excessive smoke, and unburnable terrain.
+ * One Dijkstra search from a start to any number of targets, on a binary
+ * min-heap, O((V + E) log V). Never enters fire or water. Heavy smoke is open
+ * only as one unbroken first stretch: people who already stand in it may walk
+ * the shortest way out, up to MAX_SMOKE_WALK_M, and once in clean air the
+ * route never goes back.
+ *
+ * @param {FireGrid} grid
+ * @param {Object} map - Result of buildRouteMap()
+ * @param {number} startIdx
+ * @param {number[]} targets - Cell indices to reach
+ * @param {Float64Array|null} arrival - If given, also keep away from cells
+ *   beside fire and from cells the fire could reach before the walker
+ * @returns {{dist: Float64Array, prev: Int32Array, tooFar: boolean}}
+ */
+function searchRoutes(grid, map, startIdx, targets, arrival = null) {
+  const { width, height, cellSizeM } = grid;
+  const total = width * height;
+  const dist = new Float64Array(total).fill(Infinity);
+  const prev = new Int32Array(total).fill(-1);
+  const walkedM = new Float64Array(total);
+  const visited = new Uint8Array(total);
+  const queue = new MinHeap();
+  let tooFar = false;
+
+  // Call visit(neighbor index, step length in cells) for every open step
+  const openSteps = (idx, inSmoke, visit) => {
+    const x = idx % width;
+    const y = (idx - x) / width;
+    for (const { dx, dy, dist: length } of NEIGHBOR_STEPS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+      const n = ny * width + nx;
+      if (visited[n] || map.cost[n] === Infinity) continue;
+      if (map.smoky[n] && !inSmoke) continue;
+      if (dx !== 0 && dy !== 0 && isStepClosed(map, y * width + nx, ny * width + x, inSmoke)) continue;
+      if (arrival && (map.besideFire[n] ||
+          arrival[n] <= (walkedM[idx] + length * cellSizeM) / WALKING_PACE_M_MIN)) continue;
+      visit(n, length);
+    }
+  };
+
+  if (map.smoky[startIdx]) {
+    // Shortest walk out of the smoke, then on from every clean cell it reaches
+    const smokeM = new Float64Array(total).fill(Infinity);
+    const smokeCost = new Float64Array(total);
+    const inSmoke = new MinHeap();
+    const cleanCells = new Set();
+    smokeM[startIdx] = 0;
+    inSmoke.push(0, startIdx);
+    while (inSmoke.size > 0) {
+      const [, idx] = inSmoke.pop();
+      if (visited[idx]) continue;
+      visited[idx] = 1;
+      openSteps(idx, true, (n, length) => {
+        const m = smokeM[idx] + length * cellSizeM;
+        const c = smokeCost[idx] + map.cost[n] * length * (map.smoky[n] ? HEAVY_SMOKE_FACTOR : 1);
+        if (m > MAX_SMOKE_WALK_M) { tooFar = true; return; }
+        if (map.smoky[n] ? m >= smokeM[n] : c >= dist[n]) return;
+        prev[n] = idx;
+        walkedM[n] = m;
+        if (map.smoky[n]) {
+          smokeM[n] = m;
+          smokeCost[n] = c;
+          inSmoke.push(m, n);
+        } else {
+          dist[n] = c;
+          cleanCells.add(n);
+        }
+      });
+    }
+    for (const n of cleanCells) queue.push(dist[n], n);
+    if (cleanCells.size > 0) tooFar = false;
+  } else {
+    dist[startIdx] = 0;
+    queue.push(0, startIdx);
+  }
+
+  const open = new Set(targets);
+  while (queue.size > 0 && open.size > 0) {
+    const [, idx] = queue.pop();
+    if (visited[idx]) continue;
+    visited[idx] = 1;
+    open.delete(idx);
+    openSteps(idx, false, (n, length) => {
+      const d = dist[idx] + map.cost[n] * length;
+      if (d >= dist[n]) return;
+      dist[n] = d;
+      prev[n] = idx;
+      walkedM[n] = walkedM[idx] + length * cellSizeM;
+      queue.push(d, n);
+    });
+  }
+  return { dist, prev, tooFar };
+}
+
+/**
+ * Read the route to one target out of a finished search.
+ */
+function readRoute(grid, map, search, startIdx, endIdx) {
+  if (search.dist[endIdx] === Infinity) return null;
+  const path = [];
+  for (let i = endIdx; i !== -1; i = search.prev[i]) {
+    path.push({ x: i % grid.width, y: Math.floor(i / grid.width) });
+  }
+  path.reverse();
+  return {
+    path,
+    totalCost: search.dist[endIdx],
+    found: true,
+    distanceM: pathLengthM(path, grid.cellSizeM),
+  };
+}
+
+/**
+ * Dijkstra shortest-safe-path from one cell to one other cell.
+ * Avoids active fire, heavy smoke past a first stretch, and unburnable terrain.
  *
  * @param {FireGrid} grid - Fire simulation grid
  * @param {Array<Array<Object>>} plume - AQI grid from plume model
@@ -338,115 +500,17 @@ function pathLengthM(path, cellSizeM) {
  * @returns {Object} { path: Array<{x,y}>, totalCost: number, found: boolean }
  */
 export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
-  const { width, height } = grid;
-  const totalCells = width * height;
-
-  // Distance array and previous-cell tracking
-  const dist = new Float64Array(totalCells).fill(Infinity);
-  const prev = new Int32Array(totalCells).fill(-1);
-  const visited = new Uint8Array(totalCells);
-
-  const startIdx = grid.index(start.x, start.y);
-  const endIdx = grid.index(end.x, end.y);
-
-  // Verify start and end are valid
-  if (!grid.inBounds(start.x, start.y) || !grid.inBounds(end.x, end.y)) {
-    return { path: [], totalCost: Infinity, found: false };
+  const info = findEvacuationRoutes(grid, plume, start, { ...options, exits: [end] });
+  if (!info.bestRoute) {
+    return { path: [], totalCost: Infinity, found: false, reason: info.reason };
   }
-
-  // A route is not safe if people begin it in fire or in smoke over the limit.
-  // A start on water or rock is allowed: people there can still walk off it.
-  const startAqi = plume?.[start.y]?.[start.x]?.aqi || 0;
-  if (grid.getState(start.x, start.y) === CELL_STATE.BURNING) {
-    return { path: [], totalCost: Infinity, found: false, reason: 'start-fire' };
-  }
-  if (startAqi > (options.maxSafeAQI ?? 150)) {
-    return { path: [], totalCost: Infinity, found: false, reason: 'start-smoke' };
-  }
-
-  dist[startIdx] = 0;
-
-  // Binary min-heap priority queue: O(log n) insert and extract-min
-  const queue = new MinHeap();
-  queue.push(0, startIdx);
-
-  // 8-directional movement
-  const directions = [
-    { dx: -1, dy: -1, cost: Math.SQRT2 },
-    { dx:  0, dy: -1, cost: 1 },
-    { dx:  1, dy: -1, cost: Math.SQRT2 },
-    { dx: -1, dy:  0, cost: 1 },
-    { dx:  1, dy:  0, cost: 1 },
-    { dx: -1, dy:  1, cost: Math.SQRT2 },
-    { dx:  0, dy:  1, cost: 1 },
-    { dx:  1, dy:  1, cost: Math.SQRT2 },
-  ];
-
-  while (queue.size > 0) {
-    const entry = queue.pop();
-    if (!entry) break;
-    const [currentDist, currentIdx] = entry;
-
-    if (visited[currentIdx]) continue;
-    visited[currentIdx] = 1;
-
-    if (currentIdx === endIdx) break;
-
-    const cx = currentIdx % width;
-    const cy = Math.floor(currentIdx / width);
-
-    for (const dir of directions) {
-      const nx = cx + dir.dx;
-      const ny = cy + dir.dy;
-      if (!grid.inBounds(nx, ny)) continue;
-
-      const nIdx = grid.index(nx, ny);
-      if (visited[nIdx]) continue;
-
-      const moveCost = cellCost(grid, plume, nx, ny, options);
-      if (moveCost === Infinity) continue;
-      if (isStepClosed(grid, plume, cx, cy, nx, ny, options)) continue;
-
-      const newDist = currentDist + moveCost * dir.cost;
-      if (newDist < dist[nIdx]) {
-        dist[nIdx] = newDist;
-        prev[nIdx] = currentIdx;
-        queue.push(newDist, nIdx);
-      }
-    }
-  }
-
-  // Reconstruct path
-  if (dist[endIdx] === Infinity) {
-    return { path: [], totalCost: Infinity, found: false };
-  }
-
-  const path = [];
-  let current = endIdx;
-  while (current !== -1) {
-    const x = current % width;
-    const y = Math.floor(current / width);
-    path.unshift({ x, y });
-    current = prev[current];
-  }
-
-  return {
-    path,
-    totalCost: dist[endIdx],
-    found: true,
-    distanceM: pathLengthM(path, grid.cellSizeM),
-  };
+  const { target, ...route } = info.bestRoute;
+  return route;
 }
 
 // ---------------------------------------------------------------------------
 // Route Safety Over Time
 // ---------------------------------------------------------------------------
-
-/** Assumed walking pace of people on a route, in meters per minute (4.8 km/h). */
-export const WALKING_PACE_M_MIN = 80;
-
-/** A route the fire could reach within this many minutes is never called safe. */
-export const FIRE_MARGIN_MIN = 30;
 
 /**
  * Earliest time in minutes at which the fire could reach each cell, if the
@@ -465,6 +529,10 @@ export function fireArrivalMinutes(grid, fireParams) {
   const tickMinutes = fireParams.tickMinutes ?? 1;
   const minutes = new Float64Array(grid.width * grid.height).fill(Infinity);
   const queue = new MinHeap();
+  const steps = NEIGHBOR_STEPS.map(step => ({
+    ...step,
+    ros: directionalRos(fb.headRosMMin, fb.lengthToBreadthRatio, step.az, fb.effectiveSpreadDirectionDeg),
+  }));
   for (let i = 0; i < minutes.length; i++) {
     if (grid.cells[i] !== CELL_STATE.BURNING) continue;
     minutes[i] = 0;
@@ -475,12 +543,12 @@ export function fireArrivalMinutes(grid, fireParams) {
     if (now > minutes[idx]) continue;
     const x = idx % grid.width;
     const y = Math.floor(idx / grid.width);
-    for (const step of NEIGHBOR_STEPS) {
+    for (const step of steps) {
       const nx = x + step.dx;
       const ny = y + step.dy;
       if (grid.getState(nx, ny) !== CELL_STATE.UNBURNED) continue;
       if (grid.isBarrier(nx, ny) || grid.isCornerSealed(x, y, nx, ny)) continue;
-      const rate = cellSpreadRate(grid, x, y, step, fb, 1);
+      const rate = cellSpreadRate(grid, x, y, step, step.ros, 1);
       if (!(rate > 0)) continue;
       const nIdx = grid.index(nx, ny);
       const t = now + Math.min(tickMinutes, step.dist / rate);
@@ -496,70 +564,86 @@ export function fireArrivalMinutes(grid, fireParams) {
 /**
  * Judge a route against the map as it is now and against the fire to come.
  *
- * blocked: it touches fire or smoke over the limit, passes beside a burning
- *          cell, or the fire could reach some part of it before a person
+ * blocked: it touches fire, passes beside a burning cell, starts with more
+ *          than SMOKE_CAUTION_M of heavy smoke, meets heavy smoke anywhere
+ *          else, or the fire could reach some part of it before a person
  *          walking the route is past. Very costly routes count as well.
- * caution: it crosses AQI above 100, is costly overall, or the fire could
- *          reach it within FIRE_MARGIN_MIN.
+ * caution: it starts in heavy smoke, crosses AQI above 100, is costly
+ *          overall, or the fire could reach it within FIRE_MARGIN_MIN.
  * safe:    none of the above.
  *
  * @param {FireGrid} grid
  * @param {Array<Array<Object>>} plume
  * @param {Object} route - Result of dijkstraSafeRoute()
  * @param {Float64Array|null} arrival - Result of fireArrivalMinutes()
- * @param {Object} options - Cost options (see cellCost)
- * @returns {{status: string, worstAqi: number, fireArrivalMin: number, cutOff: boolean, besideFire: boolean}}
+ * @param {Object} options - Cost options (see cellCost), or a ready routeMap
+ * @returns {Object} status, worstAqi, smokeM (walk from the start to clean
+ *   air, 0 if the start is clean), fireArrivalMin, cutOff, besideFire
  */
 export function assessRoute(grid, plume, route, arrival = null, options = {}) {
+  const map = options.routeMap || buildRouteMap(grid, plume, options);
   let closed = false;
   let besideFire = false;
   let cutOff = false;
   let worstAqi = 0;
   let fireArrivalMin = Infinity;
   let walkedM = 0;
+  let smokeM = 0;
+  let inFirstSmoke = map.smoky[grid.index(route.path[0].x, route.path[0].y)] === 1;
 
   route.path.forEach((p, i) => {
     const prev = route.path[i - 1];
-    if (prev) walkedM += Math.hypot(p.x - prev.x, p.y - prev.y) * grid.cellSizeM;
-    const aqi = plume?.[p.y]?.[p.x]?.aqi || 0;
-    worstAqi = Math.max(worstAqi, aqi);
-    if (grid.getState(p.x, p.y) === CELL_STATE.BURNING) closed = true;
-    if (aqi > (options.maxSafeAQI ?? 150)) closed = true;
-    if (prev && isStepClosed(grid, plume, prev.x, prev.y, p.x, p.y, options)) closed = true;
-    if (NEIGHBOR_STEPS.some(s => grid.getState(p.x + s.dx, p.y + s.dy) === CELL_STATE.BURNING)) {
-      besideFire = true;
+    const idx = grid.index(p.x, p.y);
+    if (prev) {
+      walkedM += Math.hypot(p.x - prev.x, p.y - prev.y) * grid.cellSizeM;
+      if (inFirstSmoke) smokeM = walkedM;
+      if (p.x !== prev.x && p.y !== prev.y &&
+          isStepClosed(map, grid.index(p.x, prev.y), grid.index(prev.x, p.y), inFirstSmoke)) closed = true;
     }
+    if (!map.smoky[idx]) inFirstSmoke = false;
+    else if (!inFirstSmoke) closed = true;
+    if (map.burning[idx]) closed = true;
+    if (map.besideFire[idx]) besideFire = true;
+    worstAqi = Math.max(worstAqi, plume?.[p.y]?.[p.x]?.aqi || 0);
     if (arrival) {
-      const fireMin = arrival[grid.index(p.x, p.y)];
-      fireArrivalMin = Math.min(fireArrivalMin, fireMin);
-      if (fireMin <= walkedM / WALKING_PACE_M_MIN) cutOff = true;
+      fireArrivalMin = Math.min(fireArrivalMin, arrival[idx]);
+      if (arrival[idx] <= walkedM / WALKING_PACE_M_MIN) cutOff = true;
     }
   });
+  if (inFirstSmoke || smokeM > MAX_SMOKE_WALK_M) closed = true; // never gets out of the smoke
 
   let status = 'safe';
   if (worstAqi > 100 || route.totalCost >= 50 || fireArrivalMin <= FIRE_MARGIN_MIN) status = 'caution';
-  if (closed || besideFire || cutOff || route.totalCost >= 200) status = 'blocked';
-  return { status, worstAqi, fireArrivalMin, cutOff, besideFire };
+  if (closed || besideFire || cutOff || smokeM > SMOKE_CAUTION_M || route.totalCost >= 200) status = 'blocked';
+  return { status, worstAqi, smokeM, fireArrivalMin, cutOff, besideFire };
 }
 
+const STATUS_RANK = { safe: 0, caution: 1, blocked: 2 };
+
 /**
- * Find safe evacuation routes from a zone to discrete road exit nodes.
- * When options.exits is provided (array of {x, y, name}), only those named
- * road exits are targeted and viableRouteCount counts reachable exits, so
- * route-loss risk genuinely discriminates (a single-exit neighborhood served
- * by one threatened exit scores 0 viable routes). Without options.exits,
- * falls back to targeting all grid-edge cells (legacy behavior).
+ * Find evacuation routes from a zone to discrete road exit nodes, with one
+ * search for all exits. When options.exits is provided (array of {x, y, name}),
+ * only those named road exits are targeted and viableRouteCount counts
+ * reachable exits, so route-loss risk genuinely discriminates (a single-exit
+ * neighborhood whose exit is lost scores 0 viable routes). Without
+ * options.exits, falls back to targeting all grid-edge cells (legacy behavior).
+ *
+ * With options.arrival every route is judged as well (route.safety) and the
+ * best label comes first, the lowest cost second. If fire spoils even the best
+ * route, a second search looks for a way that keeps clear of it.
  *
  * @param {FireGrid} grid
  * @param {Array} plume
  * @param {{x: number, y: number}} start
  * @param {Object} options
  * @param {Array<{x: number, y: number, name?: string}>} [options.exits] - Discrete road exit nodes
- * @returns {Object} { bestRoute, viableRouteCount, routes }
+ * @param {Float64Array} [options.arrival] - Result of fireArrivalMinutes()
+ * @param {Object} [options.routeMap] - Result of buildRouteMap(), to share it
+ * @returns {Object} { bestRoute, viableRouteCount, routes, reason } where reason
+ *   says why there is no route: start-fire, exits-in-smoke, smoke-too-long, cut-off
  */
 export function findEvacuationRoutes(grid, plume, start, options = {}) {
   const { width, height } = grid;
-  const routes = [];
 
   let targets;
   if (Array.isArray(options.exits) && options.exits.length > 0) {
@@ -577,19 +661,47 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
       targets.push({ x: width - 1, y });
     }
   }
+  targets = targets.filter(t => grid.inBounds(t.x, t.y));
 
-  for (const target of targets) {
-    const result = dijkstraSafeRoute(grid, plume, start, target, options);
-    if (result.found) {
-      routes.push({ target, ...result });
-    }
+  const none = reason => ({ bestRoute: null, viableRouteCount: 0, routes: [], reason });
+  if (!grid.inBounds(start.x, start.y) || targets.length === 0) return none('cut-off');
+  if (grid.getState(start.x, start.y) === CELL_STATE.BURNING) return none('start-fire');
+
+  const map = options.routeMap || buildRouteMap(grid, plume, options);
+  const { arrival } = options;
+  const startIdx = grid.index(start.x, start.y);
+  const targetIdx = targets.map(t => grid.index(t.x, t.y));
+
+  const collect = (search) => targets.flatMap((target, i) => {
+    const route = readRoute(grid, map, search, startIdx, targetIdx[i]);
+    if (!route) return [];
+    if (!arrival) return [{ target, ...route }];
+    const safety = assessRoute(grid, plume, route, arrival, { routeMap: map });
+    return [{ target, ...route, safety }];
+  });
+  const byBest = (a, b) =>
+    (arrival ? STATUS_RANK[a.safety.status] - STATUS_RANK[b.safety.status] : 0) || a.totalCost - b.totalCost;
+
+  const search = searchRoutes(grid, map, startIdx, targetIdx);
+  let routes = collect(search).sort(byBest);
+  if (routes.length === 0) {
+    if (targetIdx.every(i => map.smoky[i])) return none('exits-in-smoke');
+    return none(search.tooFar ? 'smoke-too-long' : 'cut-off');
   }
 
-  // Sort by total cost (best first)
-  routes.sort((a, b) => a.totalCost - b.totalCost);
+  const best = routes[0].safety;
+  if (best?.status === 'blocked' && (best.besideFire || best.cutOff) && !map.besideFire[startIdx]) {
+    const clear = collect(searchRoutes(grid, map, startIdx, targetIdx, arrival));
+    routes = routes
+      .map(r => {
+        const other = clear.find(c => c.target === r.target);
+        return other && byBest(other, r) < 0 ? other : r;
+      })
+      .sort(byBest);
+  }
 
   return {
-    bestRoute: routes.length > 0 ? routes[0] : null,
+    bestRoute: routes[0],
     viableRouteCount: routes.length,
     routes: routes.slice(0, 5), // Top 5 routes
   };
@@ -605,13 +717,12 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
  */
 export function distanceToNearestFire(grid, x, y) {
   let minDist = Infinity;
-  for (let gy = 0; gy < grid.height; gy++) {
-    for (let gx = 0; gx < grid.width; gx++) {
-      if (grid.getState(gx, gy) === CELL_STATE.BURNING) {
-        const d = Math.sqrt((gx - x) ** 2 + (gy - y) ** 2) * grid.cellSizeM;
-        if (d < minDist) minDist = d;
-      }
-    }
+  for (let i = 0; i < grid.cells.length; i++) {
+    if (grid.cells[i] !== CELL_STATE.BURNING) continue;
+    const gx = i % grid.width;
+    const gy = Math.floor(i / grid.width);
+    const d = Math.sqrt((gx - x) ** 2 + (gy - y) ** 2) * grid.cellSizeM;
+    if (d < minDist) minDist = d;
   }
   return minDist;
 }
