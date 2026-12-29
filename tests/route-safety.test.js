@@ -19,6 +19,7 @@ import {
   formatMinutes,
   listRoutes,
   MAX_SMOKE_WALK_M,
+  SPARE_TIME_MIN,
   WALKING_PACE_M_MIN,
 } from '../engine/evacuate.js';
 import { applyScenario, getScenario, getZoneExits, listScenarios } from '../engine/scenarios.js';
@@ -323,6 +324,29 @@ describe('Routes that turn unsafe as the fire arrives', () => {
     assert.ok(Math.abs(east - 300 / computeFireBehavior(wind).headRosMMin) < 1e-6);
     assert.ok(west > east, 'fire backs into the wind more slowly');
     assert.equal(west, 20, 'one tick per cell at most, so the estimate is never too late');
+  });
+
+  test('a route that leaves a walker too little time ahead of the fire is a HAZARD', () => {
+    const g = new FireGrid(60, 3);
+    // The walk to the last cell takes 40 * 30 / 80 = 15 minutes
+    const spare = (min) => findEvacuationRoutes(g, null, { x: 0, y: 1 }, {
+      exits: [{ x: 40, y: 1, name: 'Exit' }],
+      arrival: new Float64Array(180).fill(15 + min),
+    }).bestRoute.safety;
+    assert.equal(spare(SPARE_TIME_MIN).status, 'caution');
+    assert.equal(spare(SPARE_TIME_MIN - 0.1).status, 'blocked');
+    assert.equal(spare(SPARE_TIME_MIN - 0.1).cutOff, false, 'tight, but the fire does not get there first');
+    assert.ok(Math.abs(spare(3).spareMin - 3) < 1e-9);
+  });
+
+  test('a longer way with time to spare is offered instead of a tight one', () => {
+    const g = new FireGrid(21, 9);
+    for (let x = 1; x < 20; x++) if (x !== 10) g.setState(x, 4, FIREBREAK);
+    const arrival = new Float64Array(21 * 9).fill(Infinity);
+    for (let x = 3; x < 18; x++) for (let y = 0; y < 4; y++) arrival[y * 21 + x] = x * 30 / WALKING_PACE_M_MIN + 1;
+    const { bestRoute } = findEvacuationRoutes(g, null, { x: 0, y: 2 }, { exits: [{ x: 20, y: 2, name: 'Exit' }], arrival });
+    assert.notEqual(bestRoute.safety.status, 'blocked');
+    assert.ok(bestRoute.safety.spareMin >= SPARE_TIME_MIN);
   });
 
   test('a long or costly walk alone is CAUTION, never HAZARD', () => {
@@ -729,19 +753,48 @@ describe('Urgency of the communities on the page', () => {
     }
   });
 
-  test('Oak View Elementary does not jump to IMMEDIATE and back at ticks 30 to 32', () => {
+  test('in all four fires no SAFE or CAUTION route leaves less than the spare time', () => {
+    let checked = 0;
+    for (const sc of listScenarios()) {
+      const grid = start(sc);
+      const random = createPRNG(7);
+      for (let tick = 0; tick <= 60; tick++) {
+        if (tick) stepFire(grid, { ...sc.fire, random, burnDurationTicks: 5 });
+        if (tick % 6) continue;
+        const arrival = fireArrivalMinutes(grid, sc.fire);
+        for (const z of pageZones(sc, grid)) for (const r of z.routes) {
+          let walked = 0;
+          let least = Infinity;
+          r.path.forEach((p, i) => {
+            if (i) walked += Math.hypot(p.x - r.path[i - 1].x, p.y - r.path[i - 1].y) * grid.cellSizeM;
+            least = Math.min(least, arrival[grid.index(p.x, p.y)] - walked / WALKING_PACE_M_MIN);
+          });
+          if (r.safety.status === 'blocked') continue;
+          checked++;
+          assert.ok(least >= SPARE_TIME_MIN - 1e-9, `${z.name} to ${r.target.name}, tick ${tick}: ${least} min`);
+        }
+      }
+    }
+    assert.ok(checked > 50);
+  });
+
+  test('Oak View Elementary stays IMMEDIATE while its only route gets tighter, with no dip in between', () => {
     const sc = getScenario('CALIFORNIA_CHAPARRAL');
     const grid = start(sc);
     // The seed the page uses for this scenario
     let seed = 0;
     for (const c of sc.id) seed = ((seed << 5) - seed + c.charCodeAt(0)) | 0;
     const random = createPRNG(Math.abs(seed));
-    const seen = [];
-    for (let tick = 1; tick <= 32; tick++) {
+    for (let tick = 1; tick <= 34; tick++) {
       stepFire(grid, { ...sc.fire, random, burnDurationTicks: 5 });
-      if (tick >= 30) seen.push(pageZones(sc, grid).find((z) => z.name === 'Oak View Elementary').risk);
+      const oak = pageZones(sc, grid).find((z) => z.name === 'Oak View Elementary');
+      assert.equal(oak.risk.priority, 'IMMEDIATE', `tick ${tick}: ${oak.risk.score}`);
+      if (tick < 30 || tick > 32) continue;
+      // About 2 minutes or less to spare: this used to read EVACUATE 64
+      assert.ok(oak.routes[0].safety.spareMin < 3 && !oak.routes[0].safety.cutOff);
+      assert.equal(listRoutes([oak]).onlyHazard[0].reason,
+        'Only hazardous routes, the best of which fire could reach less than 5 min after a walker has passed');
     }
-    for (const r of seen) assert.ok(r.score >= 60 && r.score <= 68 && r.priority === 'EVACUATE', `${r.priority} ${r.score}`);
   });
 
   test('the report lists communities with only hazardous routes as having no safe route', () => {

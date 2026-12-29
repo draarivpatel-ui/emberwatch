@@ -368,6 +368,9 @@ export const WALKING_PACE_M_MIN = 80;
 /** A route the fire could reach within this many minutes is never called safe. */
 export const FIRE_MARGIN_MIN = 30;
 
+/** A route that leaves a walker less than this many minutes ahead of the fire is a hazard. */
+export const SPARE_TIME_MIN = 5;
+
 /** Longest walk through heavy smoke a route may start with: 5 minutes on foot. */
 export const MAX_SMOKE_WALK_M = 400;
 
@@ -420,7 +423,7 @@ function searchRoutes(grid, map, startIdx, targets, arrival = null) {
       if (map.smoky[n] && !inSmoke) continue;
       if (dx !== 0 && dy !== 0 && isStepClosed(map, y * width + nx, ny * width + x, inSmoke)) continue;
       if (arrival && (map.besideFire[n] ||
-          arrival[n] <= (walkedM[idx] + length * cellSizeM) / WALKING_PACE_M_MIN)) continue;
+          arrival[n] - (walkedM[idx] + length * cellSizeM) / WALKING_PACE_M_MIN < SPARE_TIME_MIN)) continue;
       visit(n, length);
     }
   };
@@ -592,8 +595,8 @@ export function fireArrivalMinutes(grid, fireParams) {
  *
  * blocked: it touches fire, passes beside a burning cell, starts with more
  *          than SMOKE_CAUTION_M of heavy smoke, meets heavy smoke anywhere
- *          else, or the fire could reach some part of it before a person
- *          walking the route is past.
+ *          else, or the fire could reach some part of it less than
+ *          SPARE_TIME_MIN after a person walking the route is past.
  * caution: it starts in heavy smoke, crosses AQI above 100, is long or costly
  *          overall, or the fire could reach it within FIRE_MARGIN_MIN.
  * safe:    none of the above.
@@ -604,13 +607,14 @@ export function fireArrivalMinutes(grid, fireParams) {
  * @param {Float64Array|null} arrival - Result of fireArrivalMinutes()
  * @param {Object} options - Cost options (see cellCost), or a ready routeMap
  * @returns {Object} status, worstAqi, smokeM (walk from the start to clean
- *   air, 0 if the start is clean), fireArrivalMin, cutOff, besideFire
+ *   air, 0 if the start is clean), fireArrivalMin, spareMin (minutes
+ *   a walker is ahead of the fire at the tightest point), cutOff, besideFire
  */
 export function assessRoute(grid, plume, route, arrival = null, options = {}) {
   const map = options.routeMap || buildRouteMap(grid, plume, options);
   let closed = false;
   let besideFire = false;
-  let cutOff = false;
+  let spareMin = Infinity;
   let worstAqi = 0;
   let fireArrivalMin = Infinity;
   let walkedM = 0;
@@ -633,15 +637,15 @@ export function assessRoute(grid, plume, route, arrival = null, options = {}) {
     worstAqi = Math.max(worstAqi, plume?.[p.y]?.[p.x]?.aqi || 0);
     if (arrival) {
       fireArrivalMin = Math.min(fireArrivalMin, arrival[idx]);
-      if (arrival[idx] <= walkedM / WALKING_PACE_M_MIN) cutOff = true;
+      spareMin = Math.min(spareMin, arrival[idx] - walkedM / WALKING_PACE_M_MIN);
     }
   });
   if (inFirstSmoke || smokeM > MAX_SMOKE_WALK_M) closed = true; // never gets out of the smoke
 
   let status = 'safe';
   if (worstAqi > 100 || route.totalCost >= 50 || fireArrivalMin <= FIRE_MARGIN_MIN) status = 'caution';
-  if (closed || besideFire || cutOff || smokeM > SMOKE_CAUTION_M) status = 'blocked';
-  return { status, worstAqi, smokeM, fireArrivalMin, cutOff, besideFire };
+  if (closed || besideFire || spareMin < SPARE_TIME_MIN || smokeM > SMOKE_CAUTION_M) status = 'blocked';
+  return { status, worstAqi, smokeM, fireArrivalMin, spareMin, cutOff: spareMin <= 0, besideFire };
 }
 
 const STATUS_RANK = { safe: 0, caution: 1, blocked: 2 };
@@ -716,7 +720,7 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
     return none(search.tooFar ? 'smoke-too-long' : 'cut-off');
   }
 
-  const spoiled = r => r.safety?.besideFire || r.safety?.cutOff;
+  const spoiled = r => r.safety?.besideFire || r.safety?.spareMin < SPARE_TIME_MIN;
   if (routes.some(spoiled) && !map.besideFire[startIdx]) {
     const again = routes.filter(spoiled).map(r => grid.index(r.target.x, r.target.y));
     const clear = collect(searchRoutes(grid, map, startIdx, again, arrival));
@@ -822,12 +826,14 @@ export function listRoutes(zones, shelters = []) {
 }
 
 function hazardText([best, ...others]) {
-  const { besideFire, cutOff, smokeM, fireArrivalMin } = best.safety;
+  const { besideFire, cutOff, smokeM, spareMin, fireArrivalMin } = best.safety;
   const why = besideFire
     ? 'has fire beside it now'
     : cutOff
       ? `fire could cut off in ${formatMinutes(fireArrivalMin)}`
-      : `starts with ${Math.round(smokeM)} m of heavy smoke`;
+      : spareMin < SPARE_TIME_MIN
+        ? `fire could reach less than ${SPARE_TIME_MIN} min after a walker has passed`
+        : `starts with ${Math.round(smokeM)} m of heavy smoke`;
   return others.length === 0
     ? `Only a hazardous route, which ${why}`
     : `Only hazardous routes, the best of which ${why}`;

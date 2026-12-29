@@ -35,6 +35,7 @@ import {
   describeArrival,
   formatMinutes,
   WALKING_PACE_M_MIN,
+  SPARE_TIME_MIN,
   RISK_FEATURE_WEIGHTS,
   ZONE_TYPES,
 } from './engine/evacuate.js';
@@ -615,17 +616,18 @@ function updateRouteList() {
   }
 
   container.innerHTML = state.routes.map((route, idx) => {
-    const { status, worstAqi, smokeM, fireArrivalMin, cutOff, besideFire } = route.safety;
+    const { status, worstAqi, smokeM, fireArrivalMin, spareMin, cutOff, besideFire } = route.safety;
     const statusLabel = status === 'safe' ? 'SAFE' : status === 'caution' ? 'CAUTION' : 'HAZARD';
     const smokeNote = smokeM > 0
       ? `Starts in heavy smoke: ${Math.round(smokeM)} m, ${formatWalk(smokeM)}, before AQI falls to 150 or less | `
       : '';
+    const tightNote = spareMin < SPARE_TIME_MIN ? `, less than ${SPARE_TIME_MIN} min after a walker has passed` : '';
     const fireNote = besideFire
       ? 'Fire is beside this route now'
       : cutOff
         ? `Fire could cut this route off in ${formatMinutes(fireArrivalMin)}`
         : Number.isFinite(fireArrivalMin)
-          ? `Fire could reach this route in ${formatMinutes(fireArrivalMin)}`
+          ? `Fire could reach this route in ${formatMinutes(fireArrivalMin)}${tightNote}`
           : 'Fire has no path to this route';
     return `
       <div class="route-item">
