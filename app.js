@@ -202,6 +202,12 @@ function toggleTheme() {
   render();
 }
 
+/** Paper is white, so print in the light theme. The map is a canvas and needs a redraw. */
+function showTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  render();
+}
+
 // ---------------------------------------------------------------------------
 // Service Worker
 // ---------------------------------------------------------------------------
@@ -1716,6 +1722,8 @@ function toast(message, type = 'info') {
 function bindEvents() {
   // Theme
   $('theme-toggle').addEventListener('click', toggleTheme);
+  window.addEventListener('beforeprint', () => showTheme('light'));
+  window.addEventListener('afterprint', () => showTheme(state.theme));
 
   // Scenario
   $('scenario-select').addEventListener('change', (e) => {

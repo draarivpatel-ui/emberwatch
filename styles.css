@@ -1519,8 +1519,13 @@ body {
   .map-toolbar-right,
   .demo-controls,
   .export-grid,
-  .theme-toggle {
+  .theme-toggle,
+  .toast-container {
     display: none !important;
+  }
+
+  *, *::before, *::after {
+    transition: none !important;
   }
 
   body {
