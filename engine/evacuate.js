@@ -593,8 +593,8 @@ export function fireArrivalMinutes(grid, fireParams) {
  * blocked: it touches fire, passes beside a burning cell, starts with more
  *          than SMOKE_CAUTION_M of heavy smoke, meets heavy smoke anywhere
  *          else, or the fire could reach some part of it before a person
- *          walking the route is past. Very costly routes count as well.
- * caution: it starts in heavy smoke, crosses AQI above 100, is costly
+ *          walking the route is past.
+ * caution: it starts in heavy smoke, crosses AQI above 100, is long or costly
  *          overall, or the fire could reach it within FIRE_MARGIN_MIN.
  * safe:    none of the above.
  *
@@ -640,7 +640,7 @@ export function assessRoute(grid, plume, route, arrival = null, options = {}) {
 
   let status = 'safe';
   if (worstAqi > 100 || route.totalCost >= 50 || fireArrivalMin <= FIRE_MARGIN_MIN) status = 'caution';
-  if (closed || besideFire || cutOff || smokeM > SMOKE_CAUTION_M || route.totalCost >= 200) status = 'blocked';
+  if (closed || besideFire || cutOff || smokeM > SMOKE_CAUTION_M) status = 'blocked';
   return { status, worstAqi, smokeM, fireArrivalMin, cutOff, besideFire };
 }
 

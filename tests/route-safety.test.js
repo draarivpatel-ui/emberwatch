@@ -323,6 +323,16 @@ describe('Routes that turn unsafe as the fire arrives', () => {
     assert.equal(west, 20, 'one tick per cell at most, so the estimate is never too late');
   });
 
+  test('a long or costly walk alone is CAUTION, never HAZARD', () => {
+    const g = new FireGrid(150, 3);
+    const long = findEvacuationRoutes(g, smoke(150, 3, () => 60), { x: 0, y: 1 }, {
+      exits: [{ x: 149, y: 1, name: 'Far' }], arrival: new Float64Array(450).fill(Infinity),
+    });
+    assert.ok(long.bestRoute.totalCost > 250, `cost ${long.bestRoute.totalCost}`);
+    assert.equal(long.bestRoute.safety.status, 'caution');
+    assert.equal(long.usableRouteCount, 1);
+  });
+
   test('the simulated fire never beats the arrival estimate, in 40 runs of all scenarios', () => {
     for (const sc of listScenarios()) {
       for (let seed = 1; seed <= 10; seed++) {
