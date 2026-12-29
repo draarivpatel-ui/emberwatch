@@ -1051,10 +1051,17 @@ function render() {
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.fillStyle = '#fff';
-    for (const zone of state.zones) {
+    const names = [];
+    for (const zone of state.scenario.zones) {
       const half = ctx.measureText(zone.name).width / 2 + 3;
       const x = Math.max(half, Math.min(W - half, offsetX + zone.x * cellSize + cellSize / 2));
-      const y = offsetY + zone.y * cellSize + cellSize / 2 - (state.selectedZoneName === zone.name ? 14 : 11);
+      const gap = state.selectedZoneName === zone.name ? 14 : 11;
+      const cy = offsetY + zone.y * cellSize + cellSize / 2;
+      // Above the marker, or the nearest place where it covers no other name
+      const isFree = y => y > 10 && y < H - 3 &&
+        !names.some(n => Math.abs(n.x - x) < n.half + half && Math.abs(n.y - y) < 12);
+      const y = [cy - gap, cy - gap - 13, cy + gap + 8, cy + gap + 21].find(isFree) ?? cy - gap;
+      names.push({ x, y, half });
       ctx.strokeText(zone.name, x, y);
       ctx.fillText(zone.name, x, y);
     }
