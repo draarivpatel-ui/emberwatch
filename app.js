@@ -948,55 +948,52 @@ function render() {
     [CELL_STATE.RETARDANT]: getCssVar('--retardant'),
   };
 
-  // Draw terrain cells FIRST so the smoke plume can overlay them
-  for (let y = 0; y < grid.height; y++) {
-    for (let x = 0; x < grid.width; x++) {
-      const state_val = grid.getState(x, y);
-      const px = offsetX + x * cellSize;
-      const py = offsetY + y * cellSize;
-
-      let color;
-      switch (state_val) {
-        case CELL_STATE.UNBURNED: {
-          color = unburnedColors[grid.index(x, y)];
-          break;
+  // Paint the map row by row, neighbors of the same color as one rectangle
+  const paintCells = (colorAt) => {
+    for (let y = 0; y < grid.height; y++) {
+      let from = 0;
+      let color = colorAt(0, y);
+      for (let x = 1; x <= grid.width; x++) {
+        const next = x < grid.width ? colorAt(x, y) : undefined;
+        if (next === color && x < grid.width) continue;
+        if (color) {
+          ctx.fillStyle = color;
+          ctx.fillRect(offsetX + from * cellSize, offsetY + y * cellSize, (x - from) * cellSize, cellSize);
         }
-        case CELL_STATE.BURNING: {
-          // Animated fire color based on burn timer
-          const timer = grid.burnTimer[grid.index(x, y)];
-          const intensity = timer / 8;
-          const r = 255;
-          const g = Math.floor(77 + intensity * 100);
-          const b = Math.floor(intensity * 30);
-          color = `rgb(${r},${g},${b})`;
-          break;
-        }
-        default:
-          color = terrainColors[state_val];
+        from = x;
+        color = next;
       }
-
-      ctx.fillStyle = color;
-      ctx.fillRect(px, py, cellSize, cellSize);
     }
-  }
+  };
+
+  // Draw terrain cells FIRST so the smoke plume can overlay them
+  paintCells((x, y) => {
+    const idx = grid.index(x, y);
+    switch (grid.cells[idx]) {
+      case CELL_STATE.UNBURNED:
+        return unburnedColors[idx];
+      case CELL_STATE.BURNING: {
+        // Animated fire color based on burn timer
+        const intensity = grid.burnTimer[idx] / 8;
+        return `rgb(255,${Math.floor(77 + intensity * 100)},${Math.floor(intensity * 30)})`;
+      }
+      default:
+        return terrainColors[grid.cells[idx]];
+    }
+  });
 
   // Draw smoke plume AFTER terrain with semi-transparent compositing so the
   // Plume layer toggle visibly overlays smoke on the map
   if (state.showPlume && state.plume) {
-    for (let y = 0; y < grid.height; y++) {
-      for (let x = 0; x < grid.width; x++) {
-        const cell = state.plume[y]?.[x];
-        if (!cell || cell.aqi <= 50) continue;
-        const alpha = Math.min(0.55, (cell.aqi / 300) * 0.55);
-        ctx.fillStyle = hexToRgba(aqiColor(cell.aqi), alpha);
-        ctx.fillRect(
-          offsetX + x * cellSize,
-          offsetY + y * cellSize,
-          cellSize,
-          cellSize
-        );
+    const smokeColors = new Map();
+    paintCells((x, y) => {
+      const aqi = state.plume[y]?.[x]?.aqi;
+      if (!(aqi > 50)) return null;
+      if (!smokeColors.has(aqi)) {
+        smokeColors.set(aqi, hexToRgba(aqiColor(aqi), Math.min(0.55, (aqi / 300) * 0.55)));
       }
-    }
+      return smokeColors.get(aqi);
+    });
   }
 
   // Draw grid lines
