@@ -11,10 +11,12 @@ import {
   assessZones,
   cellCost,
   computeEvacuationRisk,
+  describeArrival,
   describeRoutes,
   dijkstraSafeRoute,
   findEvacuationRoutes,
   fireArrivalMinutes,
+  formatMinutes,
   listRoutes,
   MAX_SMOKE_WALK_M,
   WALKING_PACE_M_MIN,
@@ -498,7 +500,21 @@ describe('Tour narration about routes matches the router', () => {
     const { 'Canyon Ridge Drive': canyon, ...rest } = tourRoutes('CALIFORNIA_CHAPARRAL');
     assert.equal(canyon, null);
     for (const [name, r] of Object.entries(rest)) assert.equal(exitOf(r), 'North Ridge Shelter', name);
-    assert.match(getScenario('CALIFORNIA_CHAPARRAL').demoNarrative[4], /^Canyon Ridge Drive has no safe route.*North Ridge Shelter/);
+    assert.match(getScenario('CALIFORNIA_CHAPARRAL').demoNarrative[4], /^Canyon Ridge Drive has no route, .*Valley Medical Center can still reach North Ridge Shelter/);
+  });
+
+  test('the route step names every community that has only hazardous routes', () => {
+    for (const sc of listScenarios()) {
+      const line = sc.demoNarrative[4];
+      const named = (name) => line.includes(name.replace(/ (Elementary|Retirement|Neighborhood|Medical Center|Business District|Ranch Homes|Estates|\(Single Exit\))$/, ''));
+      const said = line.match(/([^;]*) only hazardous ways out/)?.[1] ?? '';
+      for (const [name, r] of Object.entries(tourRoutes(sc.id))) {
+        if (r?.safety.status !== 'blocked') continue;
+        assert.ok(said && named(name), `${sc.id}: ${name}`);
+      }
+      const count = Object.values(tourRoutes(sc.id)).filter((r) => r?.safety.status === 'blocked').length;
+      assert.equal(said === '' ? 0 : said.split(/, | and /).length, count, sc.id);
+    }
   });
 
   test('Midwest: Pecan Grove and Highway 71 start in heavy smoke, Prairie View goes to the Community Center', () => {
@@ -613,7 +629,7 @@ describe('What the page and the report list', () => {
     });
     const [r] = report.evacuationRoutes;
     assert.deepEqual([r.zoneName, r.targetName, r.status, r.heavySmokeWalkM], ['A', 'Exit 9', 'caution', 42]);
-    assert.deepEqual(report.zonesWithoutSafeRoute, [{ name: 'B', reason: 'smoke' }]);
+    assert.deepEqual(report.zonesWithoutSafeRoute, [{ name: 'B', reason: 'smoke', onlyHazardRoutes: false }]);
   });
 });
 
@@ -726,6 +742,46 @@ describe('Urgency of the communities on the page', () => {
       if (tick >= 30) seen.push(pageZones(sc, grid).find((z) => z.name === 'Oak View Elementary').risk);
     }
     for (const r of seen) assert.ok(r.score >= 60 && r.score <= 68 && r.priority === 'EVACUATE', `${r.priority} ${r.score}`);
+  });
+
+  test('the report lists communities with only hazardous routes as having no safe route', () => {
+    const sc = getScenario('WUI_SUBURB_SINGLE_EXIT');
+    const zones = pageZones(sc, start(sc));
+    const { routes, withoutRoute, onlyHazard } = listRoutes(zones, sc.shelters);
+    const report = exportSituationReport({
+      scenario: sc, fireBehavior: computeFireBehavior(sc.fire), grid: start(sc), zones, routes,
+      zonesWithoutRoute: withoutRoute, zonesOnlyHazard: onlyHazard,
+    });
+    assert.deepEqual(report.zonesWithoutSafeRoute.map((z) => z.name).sort(),
+      zones.filter((z) => usable(z) === 0).map((z) => z.name).sort());
+    const summit = report.zonesWithoutSafeRoute.find((z) => z.name.startsWith('Summit Drive'));
+    assert.deepEqual(summit, {
+      name: 'Summit Drive (Single Exit)', reason: 'Only a hazardous route, which starts with 85 m of heavy smoke', onlyHazardRoutes: true,
+    });
+  });
+
+  test('the headline minutes and the route card minutes come from the same estimate', () => {
+    let same = 0;
+    for (const sc of listScenarios()) {
+      const grid = start(sc);
+      const random = createPRNG(7);
+      for (let tick = 0; tick <= 20; tick++) {
+        if (tick) stepFire(grid, { ...sc.fire, random, burnDurationTicks: 5 });
+        if (tick % 10) continue;
+        const arrival = fireArrivalMinutes(grid, sc.fire);
+        for (const z of pageZones(sc, grid)) {
+          assert.equal(z.fireArrivalMin, arrival[grid.index(z.x, z.y)], z.name);
+          // The route starts at the community, so fire cannot reach it later than the community
+          for (const r of z.routes) assert.ok(r.safety.fireArrivalMin <= z.fireArrivalMin, z.name);
+          if (z.routes[0]?.safety.fireArrivalMin === z.fireArrivalMin) same++;
+        }
+      }
+    }
+    assert.ok(same > 10);
+    assert.equal(describeArrival('A', 16.9, true), `fire could reach A in ${formatMinutes(16.9)}`);
+    assert.equal(describeArrival('A', 0, true), 'fire is burning at A');
+    assert.equal(describeArrival('A', Infinity, true), 'fire has no path to A');
+    assert.equal(describeArrival('A', Infinity, false), 'no fire is burning');
   });
 
   test('no community starts with a lower label than in the first released version', () => {

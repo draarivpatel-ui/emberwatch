@@ -393,6 +393,7 @@ export function exportSituationReport(params) {
     zones,
     routes,
     zonesWithoutRoute = [],
+    zonesOnlyHazard = [],
     telemetryHistory,
     timestamp,
   } = params;
@@ -441,7 +442,10 @@ export function exportSituationReport(params) {
       waypoints: r.path.length,
       ...routeSafetyFields(r),
     })) : [],
-    zonesWithoutSafeRoute: zonesWithoutRoute.map(z => ({ name: z.zoneName, reason: z.reason })),
+    zonesWithoutSafeRoute: [
+      ...zonesWithoutRoute.map(z => ({ name: z.zoneName, reason: z.reason, onlyHazardRoutes: false })),
+      ...zonesOnlyHazard.map(z => ({ name: z.zoneName, reason: z.reason, onlyHazardRoutes: true })),
+    ],
     telemetry: telemetryHistory ? telemetryHistory.map(h => ({
       tick: h.tick,
       burnedAreaHa: h.burnedAreaHa,

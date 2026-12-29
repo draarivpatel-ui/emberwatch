@@ -718,7 +718,8 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
 
   const spoiled = r => r.safety?.besideFire || r.safety?.cutOff;
   if (routes.some(spoiled) && !map.besideFire[startIdx]) {
-    const clear = collect(searchRoutes(grid, map, startIdx, targetIdx, arrival));
+    const again = routes.filter(spoiled).map(r => grid.index(r.target.x, r.target.y));
+    const clear = collect(searchRoutes(grid, map, startIdx, again, arrival));
     routes = routes
       .map(r => {
         const other = clear.find(c => c.target === r.target);
@@ -744,7 +745,7 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
  * @param {Array} zones - Scenario zones ({ type, x, y, name, populationDensity })
  * @param {Object} fire - Fire inputs with tickMinutes, for fireArrivalMinutes()
  * @param {Function} exitsFor - Returns the road exits a zone can use
- * @returns {Array} Zones with distanceToFireM, aqi, routes and risk added
+ * @returns {Array} Zones with distanceToFireM, fireArrivalMin, aqi, routes and risk added
  */
 export function assessZones(grid, plume, zones, fire, exitsFor) {
   const routeMap = buildRouteMap(grid, plume, { maxSafeAQI: 150 });
@@ -764,6 +765,7 @@ export function assessZones(grid, plume, zones, fire, exitsFor) {
       ...z,
       distanceToFireM: distFire === Infinity ? 99999 : distFire,
       aqi,
+      fireArrivalMin: arrival[grid.index(z.x, z.y)],
       // Our own choice: a HAZARD route is shown, but its exit does not count
       safeRouteCount: routeInfo.usableRouteCount,
       routes: routeInfo.routes,
@@ -789,11 +791,12 @@ function noRouteText(reason, aqi) {
 /**
  * Choose what to list: the best route of every community in the order given,
  * then for each shelter not yet covered the nearest community with a route to
- * it that is not a hazard, and every community that has no route at all.
+ * it that is not a hazard, every community that has no route at all, and every
+ * community whose routes are all hazardous.
  *
  * @param {Array} zones - Each with name, x, y, routes, noRouteReason
  * @param {Array<{x: number, y: number}>} shelters
- * @returns {{routes: Array, withoutRoute: Array<{zoneName: string, reason: string}>}}
+ * @returns {{routes: Array, withoutRoute: Array<{zoneName: string, reason: string}>, onlyHazard: Array<{zoneName: string, reason: string}>}}
  */
 export function listRoutes(zones, shelters = []) {
   const entry = (zone, route) => ({ ...route, zoneName: zone.name });
@@ -812,7 +815,37 @@ export function listRoutes(zones, shelters = []) {
     withoutRoute: zones
       .filter(z => z.routes.length === 0)
       .map(z => ({ zoneName: z.name, reason: z.noRouteReason })),
+    onlyHazard: zones
+      .filter(z => z.routes.length > 0 && z.routes.every(r => r.safety.status === 'blocked'))
+      .map(z => ({ zoneName: z.name, reason: hazardText(z.routes) })),
   };
+}
+
+function hazardText([best, ...others]) {
+  const { besideFire, cutOff, smokeM, fireArrivalMin } = best.safety;
+  const why = besideFire
+    ? 'has fire beside it now'
+    : cutOff
+      ? `fire could cut off in ${formatMinutes(fireArrivalMin)}`
+      : `starts with ${Math.round(smokeM)} m of heavy smoke`;
+  return others.length === 0
+    ? `Only a hazardous route, which ${why}`
+    : `Only hazardous routes, the best of which ${why}`;
+}
+
+export function formatMinutes(min) {
+  return min < 1 ? 'under 1 min' : `as little as ${Math.floor(min)} min`;
+}
+
+/**
+ * Say when fire could reach a community, from the same estimate as the minutes
+ * on the route cards (fireArrivalMinutes). A card can show less, because fire
+ * may reach another part of the route first.
+ */
+export function describeArrival(name, min, burning) {
+  if (!burning) return 'no fire is burning';
+  if (min === 0) return `fire is burning at ${name}`;
+  return Number.isFinite(min) ? `fire could reach ${name} in ${formatMinutes(min)}` : `fire has no path to ${name}`;
 }
 
 /**

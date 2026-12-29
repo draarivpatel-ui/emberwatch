@@ -32,6 +32,8 @@ import {
   assessZones,
   listRoutes,
   describeRoutes,
+  describeArrival,
+  formatMinutes,
   WALKING_PACE_M_MIN,
   RISK_FEATURE_WEIGHTS,
   ZONE_TYPES,
@@ -108,7 +110,7 @@ const state = {
   routesComputed: false,
   refreshTimer: null,
   unburnedColors: null,
-  selectedZone: null,
+  selectedZoneName: null,
 
   // Guided demo
   demoActive: false,
@@ -271,7 +273,8 @@ function loadScenario(scenarioId) {
   // Compute plume
   computePlume();
 
-  // Compute zone risks
+  // Compute zone risks, with no community of the last scenario selected
+  state.selectedZoneName = null;
   computeZoneRisks();
 
   // Setup demo steps
@@ -284,7 +287,6 @@ function loadScenario(scenarioId) {
   state.routes = [];
   state.zonesWithoutRoute = [];
   state.routesComputed = false;
-  state.selectedZone = null;
   updateRouteList();
 
   resizeCanvas();
@@ -472,19 +474,8 @@ function updateVerdictStrip() {
   const ros = fb.headRosMMin;
   const severity = fb.severityClass.replace(/_/g, ' ').toLowerCase();
 
-  // Evacuation lead time: distance to nearest fire divided by head ROS
-  const distM = topZone.distanceToFireM;
-  let leadTimeStr;
-  if (!isFinite(distM) || distM >= 99999) {
-    leadTimeStr = 'no fire nearby yet';
-  } else if (ros <= 0) {
-    leadTimeStr = 'fire not spreading';
-  } else {
-    const mins = distM / ros;
-    leadTimeStr = mins >= 60
-      ? `about ${Math.round(mins / 60)} hr out`
-      : `about ${Math.max(1, Math.round(mins))} min out`;
-  }
+  // The same fire arrival estimate as on the route cards
+  const arrivalStr = describeArrival(topZone.name, topZone.fireArrivalMin, topZone.distanceToFireM < 99999);
 
   // Route status
   const routeStr = describeRoutes(topZone.routes);
@@ -496,7 +487,7 @@ function updateVerdictStrip() {
 
   el.textContent =
     `Fire spread risk is ${severity} at ${ros.toFixed(1)} m/min; ` +
-    `${topZone.name} is ${leadTimeStr} with ${routeStr}; ` +
+    `${arrivalStr}, with ${routeStr}; ` +
     `the ML ensemble predicts ${predicted} at ${probPct}% confidence.`;
 }
 
@@ -602,7 +593,7 @@ function updateZoneList() {
     card.addEventListener('click', () => {
       card.classList.toggle('expanded');
       const idx = parseInt(card.dataset.zoneIdx);
-      state.selectedZone = state.zones[idx];
+      state.selectedZoneName = state.zones[idx].name;
       updateMLPanel();
       render();
     });
@@ -624,12 +615,12 @@ function updateRouteList() {
       ? `Starts in heavy smoke: ${Math.round(smokeM)} m, ${formatWalk(smokeM)}, before AQI falls to 150 or less | `
       : '';
     const fireNote = besideFire
-      ? 'Fire is beside it now'
+      ? 'Fire is beside this route now'
       : cutOff
-        ? `Fire could cut it off in ${formatMinutes(fireArrivalMin)}`
+        ? `Fire could cut this route off in ${formatMinutes(fireArrivalMin)}`
         : Number.isFinite(fireArrivalMin)
-          ? `Fire could reach it in ${formatMinutes(fireArrivalMin)}`
-          : 'Fire has no path to it';
+          ? `Fire could reach this route in ${formatMinutes(fireArrivalMin)}`
+          : 'Fire has no path to this route';
     return `
       <div class="route-item">
         <div class="route-header">
@@ -659,10 +650,6 @@ function updateRouteList() {
 function formatWalk(meters) {
   const min = Math.ceil(meters / WALKING_PACE_M_MIN);
   return min <= 1 ? 'up to 1 min on foot' : `about ${min} min on foot`;
-}
-
-function formatMinutes(min) {
-  return min < 1 ? 'under 1 min' : `as little as ${Math.floor(min)} min`;
 }
 
 function buildWeightsList() {
@@ -767,7 +754,8 @@ function updateMLPanel() {
   const container = $('ml-probabilities');
   if (!container) return;
 
-  const zone = state.selectedZone || state.zones[0];
+  // Looked up by name, because every refresh makes new zone objects
+  const zone = state.zones.find(z => z.name === state.selectedZoneName) || state.zones[0];
   if (!zone || !zone.risk || !zone.risk.probabilities) {
     container.innerHTML = '<p class="empty-state">Run a scenario to see live model probabilities.</p>';
     return;
@@ -792,7 +780,7 @@ function updateMLPanel() {
   const uncStr = unc ? `CI95: [${(unc.ci95Low * 100).toFixed(0)}%, ${(unc.ci95High * 100).toFixed(0)}%]` : '';
 
   container.innerHTML = `
-    <p class="ml-zone-label">${escapeHtml(zone.name)} (* = predicted) ${uncStr}</p>
+    <p class="ml-zone-label">${escapeHtml(zone.name)}: ${escapeHtml(zone.risk.score)} ${escapeHtml(zone.risk.priority)} (* = predicted) ${uncStr}</p>
     ${rows}
   `;
 }
@@ -978,7 +966,7 @@ function render() {
     for (const zone of state.zones) {
       const px = offsetX + zone.x * cellSize + cellSize / 2;
       const py = offsetY + zone.y * cellSize + cellSize / 2;
-      const r = state.selectedZone === zone ? 10 : 7;
+      const r = state.selectedZoneName === zone.name ? 10 : 7;
 
       // Zone marker
       const priorityColors = {
@@ -1677,7 +1665,7 @@ function doExportCSV() {
 function doExportJSON() {
   if (!state.grid || !state.fireBehavior) return;
   finishRefresh();
-  const { routes, withoutRoute } = listRoutes(state.zones, state.scenario?.shelters);
+  const { routes, withoutRoute, onlyHazard } = listRoutes(state.zones, state.scenario?.shelters);
   const report = exportSituationReport({
     scenario: state.scenario,
     fireBehavior: state.fireBehavior,
@@ -1686,6 +1674,7 @@ function doExportJSON() {
     zones: state.zones,
     routes,
     zonesWithoutRoute: withoutRoute,
+    zonesOnlyHazard: onlyHazard,
     telemetryHistory: state.telemetryHistory,
   });
   downloadFile(JSON.stringify(report, null, 2), 'emberwatch-situation-report.json', 'application/json');
