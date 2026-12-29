@@ -261,6 +261,8 @@ function loadScenario(scenarioId) {
   state.prng = createPRNG(hashString(scenarioId));
 
   // Reset simulation state
+  clearTimeout(state.refreshTimer);
+  state.refreshTimer = null;
   state.telemetryHistory = [];
   state.running = false;
   if (state.simInterval) {
@@ -477,10 +479,10 @@ function refreshConditions() {
   if (state.routesComputed) updateRoutes();
 }
 
-/** Refresh once a slider has rested, not on every event while it moves. */
-function refreshSoon() {
+/** Refresh after a pause, by default once a slider has rested. */
+function refreshSoon(delayMs = 200) {
   clearTimeout(state.refreshTimer);
-  state.refreshTimer = setTimeout(finishRefresh, 200);
+  state.refreshTimer = setTimeout(finishRefresh, delayMs);
 }
 
 /** Do a waiting refresh now, so nothing reads or exports outdated routes. */
@@ -1364,10 +1366,12 @@ function stepSimulation(last = true) {
 
   updateTelemetry();
 
-  // Recompute smoke, zones and routes periodically while running, and after
-  // every tick when stepping, so what is on screen while paused is current
+  // Recompute smoke, zones and routes every third tick while running. A single
+  // step shows the fire at once and refreshes the rest right after, so what is
+  // on screen while paused is always current
   const fireOut = stats.burning === 0 && stats.newIgnitions === 0;
-  if (!state.running || fireOut || state.grid.tick % 3 === 0) refreshConditions();
+  if (fireOut || (state.running && state.grid.tick % 3 === 0)) refreshConditions();
+  else if (!state.running) refreshSoon(0);
 
   render();
 
@@ -1626,6 +1630,7 @@ function executeDemoStep(stepIdx) {
       for (let i = 1; i <= 10; i++) {
         stepSimulation(i === 10);
       }
+      finishRefresh();
       break;
     case 'show_plume':
       state.showPlume = true;

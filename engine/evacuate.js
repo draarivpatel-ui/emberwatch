@@ -289,8 +289,8 @@ export function buildRouteMap(grid, plume, options = {}) {
  */
 function isStepClosed(map, sideA, sideB, inSmoke) {
   if (map.burning[sideA] || map.burning[sideB]) return true;
-  const closed = i => map.cost[i] === Infinity || (!inSmoke && map.smoky[i] === 1);
-  return closed(sideA) && closed(sideB);
+  return (map.cost[sideA] === Infinity || (!inSmoke && map.smoky[sideA] === 1)) &&
+    (map.cost[sideB] === Infinity || (!inSmoke && map.smoky[sideB] === 1));
 }
 
 /**
@@ -300,50 +300,51 @@ function isStepClosed(map, sideA, sideB, inSmoke) {
  */
 class MinHeap {
   constructor() {
-    this.heap = []; // array of [priority, value]
+    this.priorities = [];
+    this.values = [];
   }
 
   get size() {
-    return this.heap.length;
+    return this.values.length;
   }
 
   push(priority, value) {
-    this.heap.push([priority, value]);
-    this._bubbleUp(this.heap.length - 1);
+    const { priorities, values } = this;
+    let idx = values.length;
+    // Move larger parents down until the new entry fits
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (priorities[parent] <= priority) break;
+      priorities[idx] = priorities[parent];
+      values[idx] = values[parent];
+      idx = parent;
+    }
+    priorities[idx] = priority;
+    values[idx] = value;
   }
 
   pop() {
-    if (this.heap.length === 0) return null;
-    const top = this.heap[0];
-    const last = this.heap.pop();
-    if (this.heap.length > 0) {
-      this.heap[0] = last;
-      this._bubbleDown(0);
-    }
-    return top;
-  }
-
-  _bubbleUp(idx) {
-    while (idx > 0) {
-      const parent = (idx - 1) >> 1;
-      if (this.heap[parent][0] <= this.heap[idx][0]) break;
-      [this.heap[parent], this.heap[idx]] = [this.heap[idx], this.heap[parent]];
-      idx = parent;
-    }
-  }
-
-  _bubbleDown(idx) {
-    const n = this.heap.length;
+    const { priorities, values } = this;
+    if (values.length === 0) return null;
+    const top = [priorities[0], values[0]];
+    const priority = priorities.pop();
+    const value = values.pop();
+    const n = values.length;
+    if (n === 0) return top;
+    // Move smaller children up until the last entry fits
+    let idx = 0;
     while (true) {
-      const left = 2 * idx + 1;
-      const right = 2 * idx + 2;
-      let smallest = idx;
-      if (left < n && this.heap[left][0] < this.heap[smallest][0]) smallest = left;
-      if (right < n && this.heap[right][0] < this.heap[smallest][0]) smallest = right;
-      if (smallest === idx) break;
-      [this.heap[idx], this.heap[smallest]] = [this.heap[smallest], this.heap[idx]];
-      idx = smallest;
+      let child = 2 * idx + 1;
+      if (child >= n) break;
+      if (child + 1 < n && priorities[child + 1] < priorities[child]) child++;
+      if (priorities[child] >= priority) break;
+      priorities[idx] = priorities[child];
+      values[idx] = values[child];
+      idx = child;
     }
+    priorities[idx] = priority;
+    values[idx] = value;
+    return top;
   }
 }
 
@@ -402,7 +403,11 @@ function searchRoutes(grid, map, startIdx, targets, arrival = null) {
   const openSteps = (idx, inSmoke, visit) => {
     const x = idx % width;
     const y = (idx - x) / width;
-    for (const { dx, dy, dist: length } of NEIGHBOR_STEPS) {
+    for (let k = 0; k < NEIGHBOR_STEPS.length; k++) {
+      const step = NEIGHBOR_STEPS[k];
+      const dx = step.dx;
+      const dy = step.dy;
+      const length = step.dist;
       const nx = x + dx;
       const ny = y + dy;
       if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;

@@ -54,7 +54,7 @@ An interactive 2D cellular automata fire perimeter simulator ties these models t
 - **Gaussian smoke plume**: Downwind PM2.5 concentrations mapped to US EPA AQI categories with 6 continuous breakpoint levels (no gaps); emission rates scale with actual Rothermel fuel consumption (chaparral emits ~28x more PM2.5 than short grass at equal 20 mph wind and fire front length); smoke travels in the same compass direction as the fire
 - **Physics-coupled ML classifier**: 2-layer MLP with 5-member bootstrap ensemble trained at load time on 850 physics-generated scenarios (600 train / 250 held-out), with live class probabilities, ensemble uncertainty (95% CI), Brier score calibration, reliability bins, learned feature importances, and held-out accuracy/F1/Brier displayed in the UI alongside majority-class and distance-only rule baselines
 - **Discrete road exit routing**: Dijkstra shortest-safe-path corridors with binary min-heap (O((V+E) log V)) to named road exit nodes (1-3 per scenario); single-exit neighborhoods genuinely lose their only route when it is threatened
-- **Route labels that look ahead**: each route is checked against fire, smoke, and the time the fire could reach it, and is updated while the simulation runs
+- **Route labels that look ahead**: each route is checked against fire, smoke, and the time the fire could reach it, and is updated while the simulation runs; people already in heavy smoke get the short way out, clearly labeled
 - **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
 - **6-step Show me tour**: Narrated walkthrough from scenario load to situation report export
 - **Export formats**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins), CSV (telemetry, fire behavior, zone risk), JSON (full situation report)
@@ -222,10 +222,12 @@ Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with a **
 - Burned cells: 3x base cost (residual hazard), plus smoke cost
 - Firebreak cells: 2x base cost (cleared but exposed), plus smoke cost
 - Smoke cells: cost scales with AQI severity level
-- Cells above max safe AQI (150, unified across the app and docs): impassable on every kind of ground, including the starting cell
+- Cells above max safe AQI (150, unified across the app and docs): impassable on every kind of ground, with one exception for people who already stand in such smoke
 - Diagonal steps: closed if they brush a burning cell or squeeze between two closed cells
 
-A route is labeled SAFE only if it avoids AQI above 100, does not pass beside a burning cell, costs less than 50, and the fire could not reach any part of it within 30 minutes or before a person walking it is past. AQI from 101 to 150, a cost of 50 or more, or fire that could arrive within 30 minutes gives CAUTION. A route beside flames, one the fire could cut off, or one costing 200 or more is labeled HAZARD. A community with no route is listed as NO SAFE ROUTE with the reason.
+**Walking out of heavy smoke.** A community that already stands in smoke above AQI 150 may walk out of it, as one unbroken first stretch from the start. After the route reaches clean air it never enters heavy smoke again, and it never enters fire. Heavy smoke on that stretch counts double in the cost, so the route favors the short way out. The stretch may be at most 400 m, about 5 minutes on foot. That limit is our own choice, not a health standard. Such a route is never labeled SAFE: up to 80 m of heavy smoke (1 minute) gives CAUTION at best, more gives HAZARD, and the route card starts with the length of the walk to clean air. If clean air is farther than 400 m, or every exit is itself in heavy smoke, the community is listed as NO SAFE ROUTE.
+
+A route is labeled SAFE only if it avoids AQI above 100, does not pass beside a burning cell, costs less than 50, and the fire could not reach any part of it within 30 minutes or before a person walking it is past. AQI from 101 to 150, a cost of 50 or more, or fire that could arrive within 30 minutes gives CAUTION. A route beside flames, one the fire could cut off, or one costing 200 or more is labeled HAZARD. Each community is offered its route with the best label first, and the lowest cost second. If fire spoils the best one, a second search looks for a way that keeps clear of it. Every community is listed, on the page and in the exported report, with its route or as NO SAFE ROUTE with the reason.
 
 Simplifications:
 
@@ -302,7 +304,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 ## Testing
 
-**561 deterministic unit tests** across 9 test files, all passing:
+**580 deterministic unit tests** across 9 test files, all passing:
 
 | Test File | Tests | Coverage |
 |---|---|---|
@@ -313,8 +315,8 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/scenarios-export.test.js` | 109 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, slope slider sensitivity across all 4 scenarios, vector wind+slope combination, CSV formula injection and RFC 4180 sanitization, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
 | `tests/barriers.test.js` | 12 | Slanted, short, long, crossing, freehand, and map-edge barrier lines at every angle and in both directions, the corner rule, containment at sealed corners |
-| `tests/route-safety.test.js` | 34 | Smoke on every kind of ground, routes that touch fire, 300 random maps, fire arrival time (never later than the simulated fire), route labels, walking safe routes through the simulated fire, route length, tour narration about routes |
-| `tests/project-files.test.js` | 19 | Service worker cache safety (v8), ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
+| `tests/route-safety.test.js` | 52 | Smoke on every kind of ground, routes that touch fire, 300 random maps, fire arrival time (never later than the simulated fire), route labels, walking safe routes through the simulated fire, route length, tour narration about routes, walking out of heavy smoke, best label first, listing every community, report contents |
+| `tests/project-files.test.js` | 20 | Service worker cache safety (v8), fresh files on install, ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
 
@@ -423,7 +425,7 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
 - **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
-- **Automated verification**: correctness claims rest on the 561-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
+- **Automated verification**: correctness claims rest on the 580-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 
