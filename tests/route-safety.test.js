@@ -609,7 +609,7 @@ describe('What the page and the report list', () => {
 
 describe('Urgency of the communities on the page', () => {
   // The same call the page makes, on the same scenario zones
-  const pageZones = (sc, grid) => {
+  const pageZones = (sc, grid, exitsFor = (z) => getZoneExits(sc, z)) => {
     const burning = [];
     grid.cells.forEach((c, i) => { if (c === BURNING) burning.push([i % grid.width, Math.floor(i / grid.width)]); });
     const { cellSizeM } = sc.grid;
@@ -629,7 +629,7 @@ describe('Urgency of the communities on the page', () => {
       gridHeight: grid.height,
       cellSizeM,
     });
-    return assessZones(grid, plume, sc.zones, sc.fire, (z) => getZoneExits(sc, z));
+    return assessZones(grid, plume, sc.zones, sc.fire, exitsFor);
   };
   const start = (sc) => {
     const grid = new FireGrid(sc.grid.width, sc.grid.height, sc.grid.cellSizeM);
@@ -673,6 +673,49 @@ describe('Urgency of the communities on the page', () => {
     const trapped = zones.filter((z) => usable(z) === 0);
     assert.ok(trapped.length > 1 && trapped.some((z) => z.name.startsWith('Summit Drive')));
     for (const z of trapped) assert.equal(z.risk.priority, 'IMMEDIATE', z.name);
+  });
+
+  test('an exit counts whenever a way there keeps clear of fire, whatever the other exits are like', () => {
+    const pnw = getScenario('PACIFIC_NW_TIMBER');
+    const zones = pageZones(pnw, start(pnw));
+    for (const name of ['Cascade Mountain School', 'Evergreen Senior Living']) {
+      const z = zones.find((c) => c.name === name);
+      assert.deepEqual([z.risk.score, z.risk.priority, z.safeRouteCount], [49, 'PREPARE', 2], name);
+      assert.equal(describeRoutes(z.routes), '2 routes open now', name);
+    }
+    // On its own or among others, an exit gets the same verdict
+    for (const sc of listScenarios()) {
+      const grid = start(sc);
+      const random = createPRNG(7);
+      for (let tick = 0; tick <= 45; tick++) {
+        if (tick) stepFire(grid, { ...sc.fire, random, burnDurationTicks: 5 });
+        if (tick % 15) continue;
+        const together = pageZones(sc, grid);
+        for (const exit of sc.roadExits) {
+          const alone = pageZones(sc, grid, (z) => getZoneExits(sc, z).filter((e) => e.name === exit.name));
+          for (const z of together) {
+            const status = (c) => c.routes.find((r) => r.target.name === exit.name)?.safety.status;
+            if (!getZoneExits(sc, z).some((e) => e.name === exit.name)) continue;
+            assert.equal(status(z), status(alone.find((c) => c.name === z.name)), `${z.name} to ${exit.name}, tick ${tick}`);
+          }
+        }
+      }
+    }
+  });
+
+  test('Oak View Elementary does not jump to IMMEDIATE and back at ticks 30 to 32', () => {
+    const sc = getScenario('CALIFORNIA_CHAPARRAL');
+    const grid = start(sc);
+    // The seed the page uses for this scenario
+    let seed = 0;
+    for (const c of sc.id) seed = ((seed << 5) - seed + c.charCodeAt(0)) | 0;
+    const random = createPRNG(Math.abs(seed));
+    const seen = [];
+    for (let tick = 1; tick <= 32; tick++) {
+      stepFire(grid, { ...sc.fire, random, burnDurationTicks: 5 });
+      if (tick >= 30) seen.push(pageZones(sc, grid).find((z) => z.name === 'Oak View Elementary').risk);
+    }
+    for (const r of seen) assert.ok(r.score >= 60 && r.score <= 68 && r.priority === 'EVACUATE', `${r.priority} ${r.score}`);
   });
 
   test('no community starts with a lower label than in the first released version', () => {

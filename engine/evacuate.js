@@ -655,8 +655,8 @@ const STATUS_RANK = { safe: 0, caution: 1, blocked: 2 };
  * options.exits, falls back to targeting all grid-edge cells (legacy behavior).
  *
  * With options.arrival every route is judged as well (route.safety) and the
- * best label comes first, the lowest cost second. If fire spoils even the best
- * route, a second search looks for a way that keeps clear of it.
+ * best label comes first, the lowest cost second. If fire spoils the route to
+ * any exit, a second search looks for ways that keep clear of it.
  *
  * @param {FireGrid} grid
  * @param {Array} plume
@@ -716,8 +716,8 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
     return none(search.tooFar ? 'smoke-too-long' : 'cut-off');
   }
 
-  const best = routes[0].safety;
-  if (best?.status === 'blocked' && (best.besideFire || best.cutOff) && !map.besideFire[startIdx]) {
+  const spoiled = r => r.safety?.besideFire || r.safety?.cutOff;
+  if (routes.some(spoiled) && !map.besideFire[startIdx]) {
     const clear = collect(searchRoutes(grid, map, startIdx, targetIdx, arrival));
     routes = routes
       .map(r => {
