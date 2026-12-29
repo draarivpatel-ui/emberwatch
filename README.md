@@ -304,7 +304,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 ## Testing
 
-**580 deterministic unit tests** across 9 test files, all passing:
+**581 deterministic unit tests** across 9 test files, all passing:
 
 | Test File | Tests | Coverage |
 |---|---|---|
@@ -315,7 +315,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/scenarios-export.test.js` | 109 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, slope slider sensitivity across all 4 scenarios, vector wind+slope combination, CSV formula injection and RFC 4180 sanitization, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
 | `tests/barriers.test.js` | 12 | Slanted, short, long, crossing, freehand, and map-edge barrier lines at every angle and in both directions, the corner rule, containment at sealed corners |
-| `tests/route-safety.test.js` | 52 | Smoke on every kind of ground, routes that touch fire, 300 random maps, fire arrival time (never later than the simulated fire), route labels, walking safe routes through the simulated fire, route length, tour narration about routes, walking out of heavy smoke, best label first, listing every community, report contents |
+| `tests/route-safety.test.js` | 53 | Smoke on every kind of ground, routes that touch fire, 300 random maps, fire arrival time (never later than the simulated fire), route labels, walking safe routes through the simulated fire, route length, tour narration about routes, walking out of heavy smoke, best label first, listing every community, report contents |
 | `tests/project-files.test.js` | 20 | Service worker cache safety (v8), fresh files on install, ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
@@ -425,7 +425,7 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
 - **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
-- **Automated verification**: correctness claims rest on the 580-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
+- **Automated verification**: correctness claims rest on the 581-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 

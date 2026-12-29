@@ -113,6 +113,7 @@ const state = {
   zonesWithoutRoute: [],
   routesComputed: false,
   refreshTimer: null,
+  unburnedColors: null,
   selectedZone: null,
 
   // Guided demo
@@ -899,6 +900,25 @@ function observeCanvasContainer() {
   observer.observe(container);
 }
 
+/**
+ * Color of every unburned cell, from its fuel load and elevation. Neither
+ * changes while a grid is in use, so this runs once per grid.
+ */
+function getUnburnedColors(grid) {
+  if (state.unburnedColors?.grid !== grid) {
+    const colors = Array.from(grid.cells, (_, i) => {
+      const fuel = grid.fuelLoad[i];
+      const elevFactor = Math.min(1, grid.elevation[i] / 2000);
+      const r = Math.floor(26 + fuel * 20 + elevFactor * 30);
+      const g = Math.floor(58 + fuel * 30 + elevFactor * 20);
+      const b = Math.floor(26 + fuel * 10);
+      return `rgb(${r},${g},${b})`;
+    });
+    state.unburnedColors = { grid, colors };
+  }
+  return state.unburnedColors.colors;
+}
+
 function render() {
   if (!state.grid || !state.ctx) return;
 
@@ -908,13 +928,17 @@ function render() {
   const offsetX = state.canvasOffsetX;
   const offsetY = state.canvasOffsetY;
 
-  const rect = state.canvas.getBoundingClientRect();
-  const W = rect.width;
-  const H = rect.height;
+  // Size in CSS pixels as set by resizeCanvas(); measuring the page here would
+  // force a layout on every frame
+  const dpr = window.devicePixelRatio || 1;
+  const W = state.canvas.width / dpr;
+  const H = state.canvas.height / dpr;
 
   // Clear
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim();
   ctx.fillRect(0, 0, W, H);
+
+  const unburnedColors = getUnburnedColors(grid);
 
   // Read theme colors once per frame; reading them for every cell is slow
   const terrainColors = {
@@ -934,14 +958,7 @@ function render() {
       let color;
       switch (state_val) {
         case CELL_STATE.UNBURNED: {
-          // Vary color by fuel load and elevation
-          const fuel = grid.getFuelLoad(x, y);
-          const elev = grid.getElevation(x, y);
-          const elevFactor = Math.min(1, elev / 2000);
-          const r = Math.floor(26 + fuel * 20 + elevFactor * 30);
-          const g = Math.floor(58 + fuel * 30 + elevFactor * 20);
-          const b = Math.floor(26 + fuel * 10);
-          color = `rgb(${r},${g},${b})`;
+          color = unburnedColors[grid.index(x, y)];
           break;
         }
         case CELL_STATE.BURNING: {

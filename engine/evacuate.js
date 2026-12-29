@@ -714,8 +714,8 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
 
 /**
  * Choose what to list: the best route of every community in the order given,
- * then for each shelter not yet covered the nearest community that has a route
- * to it, and every community that has no route at all.
+ * then for each shelter not yet covered the nearest community with a route to
+ * it that is not a hazard, and every community that has no route at all.
  *
  * @param {Array} zones - Each with name, x, y, routes, noRouteReason
  * @param {Array<{x: number, y: number}>} shelters
@@ -726,11 +726,12 @@ export function listRoutes(zones, shelters = []) {
   const routes = zones.filter(z => z.routes.length > 0).map(z => entry(z, z.routes[0]));
   for (const shelter of shelters) {
     const leadsHere = r => r.target.x === shelter.x && r.target.y === shelter.y;
+    const worthAdding = r => leadsHere(r) && r.safety.status !== 'blocked';
     if (routes.some(leadsHere)) continue;
     const [nearest] = zones
-      .filter(z => z.routes.some(leadsHere))
+      .filter(z => z.routes.some(worthAdding))
       .sort((a, b) => Math.hypot(a.x - shelter.x, a.y - shelter.y) - Math.hypot(b.x - shelter.x, b.y - shelter.y));
-    if (nearest) routes.push(entry(nearest, nearest.routes.find(leadsHere)));
+    if (nearest) routes.push(entry(nearest, nearest.routes.find(worthAdding)));
   }
   return {
     routes,

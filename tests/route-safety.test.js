@@ -535,6 +535,11 @@ describe('What the page and the report list', () => {
     ]);
   });
 
+  test('no hazardous shelter row is added for a community that already has a better route', () => {
+    const { routes } = listRoutes([zone('A', 1, [route(5), route(9, 'blocked')])], [{ x: 9, y: 0 }]);
+    assert.deepEqual(routes.map((r) => r.target.name), ['Exit 5']);
+  });
+
   test('a hazardous route is never described as open', () => {
     assert.equal(describeRoutes([]), 'no safe route');
     assert.equal(describeRoutes([route(1, 'blocked')]), 'only a hazardous route');
