@@ -9,7 +9,8 @@
  */
 
 import { aqiSeverityLevel } from './plume.js';
-import { CELL_STATE } from './cellular.js';
+import { computeFireBehavior } from './rothermel.js';
+import { CELL_STATE, NEIGHBOR_STEPS, cellSpreadRate } from './cellular.js';
 import {
   getDefaultModel,
   predictProbabilities,
@@ -225,17 +226,17 @@ export function cellCost(grid, plume, x, y, options = {}) {
 
   const state = grid.getState(x, y);
 
-  // Impassable: actively burning, firebreak (unless it's a road), unburnable terrain
+  // Impassable: actively burning cells and unburnable terrain
   if (state === CELL_STATE.BURNING) return Infinity;
   if (state === CELL_STATE.UNBURNABLE) return Infinity;
 
-  // Firebreak cells are passable but at higher cost (they represent cleared areas)
-  if (state === CELL_STATE.FIREBREAK) return baseCost * 2;
+  // Ground cost: firebreaks are cleared but exposed, burned ground is hazardous
+  let groundCost = baseCost;
+  if (state === CELL_STATE.FIREBREAK) groundCost = baseCost * 2;
+  if (state === CELL_STATE.BURNED) groundCost = baseCost * 3;
 
-  // Recently burned cells are passable but hazardous
-  if (state === CELL_STATE.BURNED) return baseCost * 3;
-
-  // Smoke cost from plume grid
+  // Smoke cost from plume grid. Smoke hangs over every kind of ground, so it
+  // is added to the ground cost and never replaced by it.
   let smokePenalty = 0;
   if (plume && plume[y] && plume[y][x]) {
     const cellAqi = plume[y][x].aqi || 0;
@@ -244,7 +245,19 @@ export function cellCost(grid, plume, x, y, options = {}) {
     smokePenalty = severity * smokeCost;
   }
 
-  return baseCost + smokePenalty;
+  return groundCost + smokePenalty;
+}
+
+/**
+ * True if a diagonal step is closed to people: it would brush the corner of a
+ * burning cell, or squeeze between two closed cells that touch at a corner.
+ */
+function isStepClosed(grid, plume, x0, y0, x1, y1, options) {
+  if (x0 === x1 || y0 === y1) return false;
+  if (grid.getState(x1, y0) === CELL_STATE.BURNING ||
+      grid.getState(x0, y1) === CELL_STATE.BURNING) return true;
+  return cellCost(grid, plume, x1, y0, options) === Infinity &&
+    cellCost(grid, plume, x0, y1, options) === Infinity;
 }
 
 /**
@@ -302,6 +315,17 @@ class MinHeap {
 }
 
 /**
+ * Length of a path in meters. A diagonal step is 1.41 cells long, not 1.
+ */
+function pathLengthM(path, cellSizeM) {
+  let cells = 0;
+  for (let i = 1; i < path.length; i++) {
+    cells += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  }
+  return cells * cellSizeM;
+}
+
+/**
  * Dijkstra shortest-safe-path algorithm on the fire grid.
  * Uses a binary min-heap priority queue for O((V + E) log V) complexity.
  * Avoids active fire, excessive smoke, and unburnable terrain.
@@ -328,6 +352,16 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
   // Verify start and end are valid
   if (!grid.inBounds(start.x, start.y) || !grid.inBounds(end.x, end.y)) {
     return { path: [], totalCost: Infinity, found: false };
+  }
+
+  // A route is not safe if people begin it in fire or in smoke over the limit.
+  // A start on water or rock is allowed: people there can still walk off it.
+  const startAqi = plume?.[start.y]?.[start.x]?.aqi || 0;
+  if (grid.getState(start.x, start.y) === CELL_STATE.BURNING) {
+    return { path: [], totalCost: Infinity, found: false, reason: 'start-fire' };
+  }
+  if (startAqi > (options.maxSafeAQI ?? 150)) {
+    return { path: [], totalCost: Infinity, found: false, reason: 'start-smoke' };
   }
 
   dist[startIdx] = 0;
@@ -371,6 +405,7 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
 
       const moveCost = cellCost(grid, plume, nx, ny, options);
       if (moveCost === Infinity) continue;
+      if (isStepClosed(grid, plume, cx, cy, nx, ny, options)) continue;
 
       const newDist = currentDist + moveCost * dir.cost;
       if (newDist < dist[nIdx]) {
@@ -399,8 +434,105 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
     path,
     totalCost: dist[endIdx],
     found: true,
-    distanceM: (path.length - 1) * grid.cellSizeM,
+    distanceM: pathLengthM(path, grid.cellSizeM),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Route Safety Over Time
+// ---------------------------------------------------------------------------
+
+/** Assumed walking pace of people on a route, in meters per minute (4.8 km/h). */
+export const WALKING_PACE_M_MIN = 80;
+
+/**
+ * Earliest time in minutes at which the fire could reach each cell, if the
+ * wind and fuel stay as they are. Shortest travel time over the same spread
+ * rates, barriers and corner rule that stepFire() uses, without its chance
+ * and without its limit of one cell per tick.
+ *
+ * @param {FireGrid} grid
+ * @param {Object} fireParams - Same fire inputs as stepFire()
+ * @returns {Float64Array} Minutes per cell: 0 if burning, Infinity if never
+ */
+export function fireArrivalMinutes(grid, fireParams) {
+  const fb = computeFireBehavior(fireParams);
+  const minutes = new Float64Array(grid.width * grid.height).fill(Infinity);
+  const queue = new MinHeap();
+  for (let i = 0; i < minutes.length; i++) {
+    if (grid.cells[i] !== CELL_STATE.BURNING) continue;
+    minutes[i] = 0;
+    queue.push(0, i);
+  }
+  while (queue.size > 0) {
+    const [now, idx] = queue.pop();
+    if (now > minutes[idx]) continue;
+    const x = idx % grid.width;
+    const y = Math.floor(idx / grid.width);
+    for (const step of NEIGHBOR_STEPS) {
+      const nx = x + step.dx;
+      const ny = y + step.dy;
+      if (grid.getState(nx, ny) !== CELL_STATE.UNBURNED) continue;
+      if (grid.isBarrier(nx, ny) || grid.isCornerSealed(x, y, nx, ny)) continue;
+      const rate = cellSpreadRate(grid, x, y, step, fb, 1);
+      if (!(rate > 0)) continue;
+      const nIdx = grid.index(nx, ny);
+      const t = now + step.dist / rate;
+      if (t < minutes[nIdx]) {
+        minutes[nIdx] = t;
+        queue.push(t, nIdx);
+      }
+    }
+  }
+  return minutes;
+}
+
+/**
+ * Judge a route against the map as it is now and against the fire to come.
+ *
+ * blocked: it touches fire or smoke over the limit, or the fire could reach
+ *          some part of it before a person walking the route is past.
+ * caution: it passes beside a burning cell, crosses AQI above 100, or is
+ *          costly overall.
+ * safe:    none of the above.
+ *
+ * @param {FireGrid} grid
+ * @param {Array<Array<Object>>} plume
+ * @param {Object} route - Result of dijkstraSafeRoute()
+ * @param {Float64Array|null} arrival - Result of fireArrivalMinutes()
+ * @param {Object} options - Cost options (see cellCost)
+ * @returns {{status: string, worstAqi: number, fireArrivalMin: number, cutOff: boolean, besideFire: boolean}}
+ */
+export function assessRoute(grid, plume, route, arrival = null, options = {}) {
+  let closed = false;
+  let besideFire = false;
+  let cutOff = false;
+  let worstAqi = 0;
+  let fireArrivalMin = Infinity;
+  let walkedM = 0;
+
+  route.path.forEach((p, i) => {
+    const prev = route.path[i - 1];
+    if (prev) walkedM += Math.hypot(p.x - prev.x, p.y - prev.y) * grid.cellSizeM;
+    const aqi = plume?.[p.y]?.[p.x]?.aqi || 0;
+    worstAqi = Math.max(worstAqi, aqi);
+    if (grid.getState(p.x, p.y) === CELL_STATE.BURNING) closed = true;
+    if (aqi > (options.maxSafeAQI ?? 150)) closed = true;
+    if (prev && isStepClosed(grid, plume, prev.x, prev.y, p.x, p.y, options)) closed = true;
+    if (NEIGHBOR_STEPS.some(s => grid.getState(p.x + s.dx, p.y + s.dy) === CELL_STATE.BURNING)) {
+      besideFire = true;
+    }
+    if (arrival) {
+      const fireMin = arrival[grid.index(p.x, p.y)];
+      fireArrivalMin = Math.min(fireArrivalMin, fireMin);
+      if (fireMin <= walkedM / WALKING_PACE_M_MIN) cutOff = true;
+    }
+  });
+
+  let status = 'safe';
+  if (besideFire || worstAqi > 100 || route.totalCost >= 50) status = 'caution';
+  if (closed || cutOff || route.totalCost >= 200) status = 'blocked';
+  return { status, worstAqi, fireArrivalMin, cutOff, besideFire };
 }
 
 /**

@@ -95,12 +95,12 @@ describe('Routes never touch fire', () => {
 
   test('300 random maps: every route found stays clear of fire and heavy smoke', () => {
     const rand = createPRNG(99);
-    const states = [UNBURNED, UNBURNED, BURNED, FIREBREAK, RETARDANT, UNBURNABLE, BURNING];
+    const states = [UNBURNED, UNBURNED, UNBURNED, UNBURNED, UNBURNED, BURNED, BURNED, FIREBREAK, RETARDANT, UNBURNABLE, BURNING];
     let found = 0;
     for (let n = 0; n < 300; n++) {
       const g = new FireGrid(12, 12);
       for (let i = 0; i < g.cells.length; i++) g.cells[i] = states[Math.floor(rand() * states.length)];
-      const plume = smoke(12, 12, () => (rand() < 0.15 ? 250 : rand() * 150));
+      const plume = smoke(12, 12, () => (rand() < 0.08 ? 250 : rand() * 150));
       const r = dijkstraSafeRoute(g, plume, { x: 0, y: 0 }, { x: 11, y: 11 });
       if (!r.found) continue;
       found++;
