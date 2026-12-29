@@ -708,6 +708,46 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
 }
 
 /**
+ * Choose what to list: the best route of every community in the order given,
+ * then for each shelter not yet covered the nearest community that has a route
+ * to it, and every community that has no route at all.
+ *
+ * @param {Array} zones - Each with name, x, y, routes, noRouteReason
+ * @param {Array<{x: number, y: number}>} shelters
+ * @returns {{routes: Array, withoutRoute: Array<{zoneName: string, reason: string}>}}
+ */
+export function listRoutes(zones, shelters = []) {
+  const entry = (zone, route) => ({ ...route, zoneName: zone.name });
+  const routes = zones.filter(z => z.routes.length > 0).map(z => entry(z, z.routes[0]));
+  for (const shelter of shelters) {
+    const leadsHere = r => r.target.x === shelter.x && r.target.y === shelter.y;
+    if (routes.some(leadsHere)) continue;
+    const [nearest] = zones
+      .filter(z => z.routes.some(leadsHere))
+      .sort((a, b) => Math.hypot(a.x - shelter.x, a.y - shelter.y) - Math.hypot(b.x - shelter.x, b.y - shelter.y));
+    if (nearest) routes.push(entry(nearest, nearest.routes.find(leadsHere)));
+  }
+  return {
+    routes,
+    withoutRoute: zones
+      .filter(z => z.routes.length === 0)
+      .map(z => ({ zoneName: z.name, reason: z.noRouteReason })),
+  };
+}
+
+/**
+ * Say in a few words what ways out a community has. Only routes that are not
+ * a hazard count as open.
+ */
+export function describeRoutes(routes) {
+  if (routes.length === 0) return 'no safe route';
+  const open = routes.filter(r => r.safety.status !== 'blocked');
+  if (open.length === 0) return routes.length === 1 ? 'only a hazardous route' : 'only hazardous routes';
+  const text = open.length === 1 ? '1 route open now' : `${open.length} routes open now`;
+  return open.some(r => r.safety.smokeM === 0) ? text : `${text}, starting in heavy smoke`;
+}
+
+/**
  * Compute distance from a point to the nearest burning cell.
  *
  * @param {FireGrid} grid

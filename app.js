@@ -31,10 +31,13 @@ import {
 import {
   computeEvacuationRisk,
   rankZonesByRisk,
-  dijkstraSafeRoute,
+  buildRouteMap,
   findEvacuationRoutes,
   fireArrivalMinutes,
-  assessRoute,
+  listRoutes,
+  describeRoutes,
+  MAX_SMOKE_WALK_M,
+  WALKING_PACE_M_MIN,
   distanceToNearestFire,
   RISK_FEATURE_WEIGHTS,
   ZONE_TYPES,
@@ -109,6 +112,7 @@ const state = {
   routes: [],
   zonesWithoutRoute: [],
   routesComputed: false,
+  refreshTimer: null,
   selectedZone: null,
 
   // Guided demo
@@ -415,17 +419,27 @@ function computePlume() {
 function computeZoneRisks() {
   if (!state.grid || !state.scenario) return;
 
+  // Worked out once here and shared by every community, the route panel, the
+  // status line and the exports
+  const routeMap = buildRouteMap(state.grid, state.plume, { maxSafeAQI: 150 });
+  const arrival = fireArrivalMinutes(state.grid, {
+    ...getFireParams(),
+    tickMinutes: state.scenario.fire.tickMinutes || 1,
+  });
+
   const zones = state.scenario.zones.map(z => {
     const distFire = distanceToNearestFire(state.grid, z.x, z.y);
     const plumeCell = state.plume?.[z.y]?.[z.x];
     const aqi = plumeCell?.aqi || 50;
 
-    // Count safe routes to the zone's discrete road exit nodes.
-    // Smoke above AQI 150 blocks a route (unified threshold across app and docs).
+    // Find and judge routes to the zone's discrete road exit nodes.
+    // Smoke above AQI 150 closes a cell (unified threshold across app and docs),
+    // except on a short first stretch out of it.
     const exits = getZoneExits(state.scenario, z);
     const routeInfo = findEvacuationRoutes(state.grid, state.plume, { x: z.x, y: z.y }, {
-      maxSafeAQI: 150,
       exits,
+      routeMap,
+      arrival,
     });
 
     return {
@@ -433,6 +447,8 @@ function computeZoneRisks() {
       distanceToFireM: distFire === Infinity ? 99999 : distFire,
       aqi,
       safeRouteCount: routeInfo.viableRouteCount,
+      routes: routeInfo.routes,
+      noRouteReason: routeInfo.bestRoute ? null : noRouteText(routeInfo.reason, aqi),
       risk: computeEvacuationRisk({
         zoneType: z.type,
         distanceToFireM: distFire === Infinity ? 99999 : distFire,
@@ -454,9 +470,24 @@ function computeZoneRisks() {
  * so a route that was safe a moment ago never keeps that label.
  */
 function refreshConditions() {
+  clearTimeout(state.refreshTimer);
+  state.refreshTimer = null;
   computePlume();
   computeZoneRisks();
   if (state.routesComputed) updateRoutes();
+}
+
+/** Refresh once a slider has rested, not on every event while it moves. */
+function refreshSoon() {
+  clearTimeout(state.refreshTimer);
+  state.refreshTimer = setTimeout(finishRefresh, 200);
+}
+
+/** Do a waiting refresh now, so nothing reads or exports outdated routes. */
+function finishRefresh() {
+  if (!state.refreshTimer) return;
+  refreshConditions();
+  render();
 }
 
 // ---------------------------------------------------------------------------
@@ -494,12 +525,7 @@ function updateVerdictStrip() {
   }
 
   // Route status
-  const routeCount = topZone.safeRouteCount;
-  const routeStr = routeCount <= 0
-    ? 'no safe route'
-    : routeCount === 1
-      ? '1 route open now'
-      : `${routeCount} routes open now`;
+  const routeStr = describeRoutes(topZone.routes);
 
   // MLP ensemble prediction
   const predicted = topZone.risk.predictedClass;
@@ -630,9 +656,11 @@ function updateRouteList() {
   }
 
   container.innerHTML = state.routes.map((route, idx) => {
-    const { status, worstAqi, fireArrivalMin, cutOff, besideFire } = route.safety;
+    const { status, worstAqi, smokeM, fireArrivalMin, cutOff, besideFire } = route.safety;
     const statusLabel = status === 'safe' ? 'SAFE' : status === 'caution' ? 'CAUTION' : 'HAZARD';
-    const targetName = route.target?.name || 'Exit';
+    const smokeNote = smokeM > 0
+      ? `Starts in heavy smoke: ${Math.round(smokeM)} m, ${formatWalk(smokeM)}, to clean air | `
+      : '';
     const fireNote = besideFire
       ? 'Fire is beside it now'
       : cutOff
@@ -643,11 +671,11 @@ function updateRouteList() {
     return `
       <div class="route-item">
         <div class="route-header">
-          <span class="route-name">Route ${idx + 1}: ${escapeHtml(targetName)}</span>
+          <span class="route-name">Route ${idx + 1}: ${escapeHtml(route.zoneName)} to ${escapeHtml(route.target.name)}</span>
           <span class="route-status ${status}">${statusLabel}</span>
         </div>
         <div class="route-meta">
-          Distance: ${(route.distanceM / 1000).toFixed(2)} km |
+          ${smokeNote}Distance: ${(route.distanceM / 1000).toFixed(2)} km |
           Cost: ${route.totalCost.toFixed(0)} |
           Waypoints: ${route.path.length} |
           Worst AQI: ${worstAqi} |
@@ -664,6 +692,11 @@ function updateRouteList() {
         <div class="route-meta">${escapeHtml(z.reason)}</div>
       </div>
     `).join('');
+}
+
+function formatWalk(meters) {
+  const min = Math.ceil(meters / WALKING_PACE_M_MIN);
+  return min <= 1 ? 'up to 1 min on foot' : `about ${min} min on foot`;
 }
 
 function formatMinutes(min) {
@@ -881,6 +914,14 @@ function render() {
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim();
   ctx.fillRect(0, 0, W, H);
 
+  // Read theme colors once per frame; reading them for every cell is slow
+  const terrainColors = {
+    [CELL_STATE.UNBURNABLE]: getCssVar('--unburnable'),
+    [CELL_STATE.BURNED]: getCssVar('--burned'),
+    [CELL_STATE.FIREBREAK]: getCssVar('--firebreak'),
+    [CELL_STATE.RETARDANT]: getCssVar('--retardant'),
+  };
+
   // Draw terrain cells FIRST so the smoke plume can overlay them
   for (let y = 0; y < grid.height; y++) {
     for (let x = 0; x < grid.width; x++) {
@@ -890,9 +931,6 @@ function render() {
 
       let color;
       switch (state_val) {
-        case CELL_STATE.UNBURNABLE:
-          color = getCssVar('--unburnable');
-          break;
         case CELL_STATE.UNBURNED: {
           // Vary color by fuel load and elevation
           const fuel = grid.getFuelLoad(x, y);
@@ -914,17 +952,8 @@ function render() {
           color = `rgb(${r},${g},${b})`;
           break;
         }
-        case CELL_STATE.BURNED:
-          color = getCssVar('--burned');
-          break;
-        case CELL_STATE.FIREBREAK:
-          color = getCssVar('--firebreak');
-          break;
-        case CELL_STATE.RETARDANT:
-          color = getCssVar('--retardant');
-          break;
         default:
-          color = getCssVar('--unburned');
+          color = terrainColors[state_val];
       }
 
       ctx.fillStyle = color;
@@ -1304,7 +1333,11 @@ function renderIntensityChart(fb) {
 // Simulation Control
 // ---------------------------------------------------------------------------
 
-function stepSimulation() {
+/**
+ * Advance one tick. With last set to false only the fire moves: the caller
+ * takes more ticks at once and shows the map after the final one.
+ */
+function stepSimulation(last = true) {
   if (!state.grid || !state.fireBehavior) return;
 
   const params = {
@@ -1326,6 +1359,8 @@ function stepSimulation() {
   if (state.telemetryHistory.length > 200) {
     state.telemetryHistory = state.telemetryHistory.slice(-200);
   }
+
+  if (!last) return;
 
   updateTelemetry();
 
@@ -1351,7 +1386,7 @@ function startSimulation() {
   $('btn-run').classList.add('btn-secondary');
 
   const interval = 1000 / state.simSpeed;
-  state.simInterval = setInterval(stepSimulation, interval);
+  state.simInterval = setInterval(() => stepSimulation(), interval);
 }
 
 function stopSimulation() {
@@ -1470,85 +1505,35 @@ function computeRoutes() {
     return;
   }
 
+  finishRefresh();
   state.routesComputed = true;
   updateRoutes();
-  updateVerdictStrip();
   render();
   toast(`Computed ${state.routes.length} evacuation routes`, 'success');
 }
 
 /**
- * Find routes for the current map and judge each one against the fire to come.
+ * Show the routes the last zone update found. Runs no search of its own.
  */
 function updateRoutes() {
-  state.routes = [];
-  const withoutRoute = new Map();
-  const arrival = fireArrivalMinutes(state.grid, {
-    ...getFireParams(),
-    tickMinutes: state.scenario?.fire?.tickMinutes || 1,
-  });
-  const addRoute = (route, zone, targetName) => state.routes.push({
-    ...route,
-    zoneName: zone.name,
-    target: { name: targetName },
-    safety: assessRoute(state.grid, state.plume, route, arrival, { maxSafeAQI: 150 }),
-  });
-
-  // Compute routes for top 3 highest-risk zones
-  const topZones = state.zones.slice(0, 3);
-
-  for (const zone of topZones) {
-    const exits = getZoneExits(state.scenario, zone);
-    const routeInfo = findEvacuationRoutes(
-      state.grid,
-      state.plume,
-      { x: zone.x, y: zone.y },
-      { maxSafeAQI: 150, exits }
-    );
-
-    if (routeInfo.bestRoute) {
-      addRoute(routeInfo.bestRoute, zone, `${zone.name} -> Safety`);
-    } else {
-      withoutRoute.set(zone.name, noRouteReason(zone));
-    }
-  }
-
-  // Also compute route from each shelter perspective
-  if (state.scenario?.shelters) {
-    for (const shelter of state.scenario.shelters) {
-      // Find nearest zone to shelter
-      let nearestZone = null;
-      let nearestDist = Infinity;
-      for (const zone of state.zones) {
-        const d = Math.sqrt((zone.x - shelter.x) ** 2 + (zone.y - shelter.y) ** 2);
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestZone = zone;
-        }
-      }
-      if (nearestZone) {
-        const result = dijkstraSafeRoute(
-          state.grid,
-          state.plume,
-          { x: nearestZone.x, y: nearestZone.y },
-          { x: shelter.x, y: shelter.y },
-          { maxSafeAQI: 150 }
-        );
-        if (result.found) {
-          addRoute(result, nearestZone, shelter.name);
-        }
-      }
-    }
-  }
-
-  state.zonesWithoutRoute = [...withoutRoute].map(([zoneName, reason]) => ({ zoneName, reason }));
+  const { routes, withoutRoute } = listRoutes(state.zones, state.scenario?.shelters);
+  state.routes = routes;
+  state.zonesWithoutRoute = withoutRoute;
   updateRouteList();
 }
 
-function noRouteReason(zone) {
-  if (state.grid.getState(zone.x, zone.y) === CELL_STATE.BURNING) return 'Fire is burning here';
-  if (zone.aqi > 150) return `Heavy smoke here, AQI ${zone.aqi}`;
-  return 'Fire or heavy smoke closes every way to an exit';
+function noRouteText(reason, aqi) {
+  const here = aqi > 150 ? `Heavy smoke here, AQI ${aqi}` : null;
+  switch (reason) {
+    case 'start-fire':
+      return 'Fire is burning here';
+    case 'exits-in-smoke':
+      return here ? `${here}, and at every exit it can use` : 'Heavy smoke at every exit it can use';
+    case 'smoke-too-long':
+      return `${here}, with no clean air within ${MAX_SMOKE_WALK_M} m on foot`;
+    default:
+      return 'Fire, heavy smoke or water closes every way out';
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1638,8 +1623,8 @@ function executeDemoStep(stepIdx) {
       break;
     case 'run_simulation':
       // Run several steps
-      for (let i = 0; i < 10; i++) {
-        stepSimulation();
+      for (let i = 1; i <= 10; i++) {
+        stepSimulation(i === 10);
       }
       break;
     case 'show_plume':
@@ -1686,6 +1671,7 @@ function doExportPlumeGeoJSON() {
 }
 
 function doExportZonesGeoJSON() {
+  finishRefresh();
   if (state.zones.length === 0) {
     toast('No zone data to export', 'warning');
     return;
@@ -1700,6 +1686,7 @@ function doExportZonesGeoJSON() {
 }
 
 function doExportRoutesGeoJSON() {
+  finishRefresh();
   if (state.routes.length === 0) {
     toast('Compute evacuation routes first', 'warning');
     return;
@@ -1725,14 +1712,16 @@ function doExportCSV() {
 
 function doExportJSON() {
   if (!state.grid || !state.fireBehavior) return;
+  finishRefresh();
+  const { routes, withoutRoute } = listRoutes(state.zones, state.scenario?.shelters);
   const report = exportSituationReport({
     scenario: state.scenario,
     fireBehavior: state.fireBehavior,
     grid: state.grid,
     plume: state.plume,
     zones: state.zones,
-    routes: state.routes,
-    zonesWithoutRoute: state.zonesWithoutRoute,
+    routes,
+    zonesWithoutRoute: withoutRoute,
     telemetryHistory: state.telemetryHistory,
   });
   downloadFile(JSON.stringify(report, null, 2), 'emberwatch-situation-report.json', 'application/json');
@@ -1740,6 +1729,7 @@ function doExportJSON() {
 }
 
 function doExportZoneCSV() {
+  finishRefresh();
   if (state.zones.length === 0) {
     toast('No zone data to export', 'warning');
     return;
@@ -1791,10 +1781,12 @@ function bindEvents() {
         }
       } else {
         computeAndDisplayFireBehavior();
-        refreshConditions();
+        computePlume();
         render();
+        refreshSoon();
       }
     });
+    $(id).addEventListener('change', finishRefresh);
   });
 
   // Fuel model
@@ -1825,7 +1817,7 @@ function bindEvents() {
       render();
     } else startSimulation();
   });
-  $('btn-step').addEventListener('click', stepSimulation);
+  $('btn-step').addEventListener('click', () => stepSimulation());
   $('btn-reset').addEventListener('click', resetSimulation);
 
   // Map toolbar toggles

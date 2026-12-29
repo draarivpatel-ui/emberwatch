@@ -9,13 +9,16 @@ import { FireGrid, CELL_STATE, createPRNG, stepFire } from '../engine/cellular.j
 import {
   assessRoute,
   cellCost,
+  describeRoutes,
   dijkstraSafeRoute,
   findEvacuationRoutes,
   fireArrivalMinutes,
+  listRoutes,
   MAX_SMOKE_WALK_M,
   WALKING_PACE_M_MIN,
 } from '../engine/evacuate.js';
 import { applyScenario, getScenario, getZoneExits, listScenarios } from '../engine/scenarios.js';
+import { exportSituationReport } from '../engine/export.js';
 import { computeFireBehavior } from '../engine/rothermel.js';
 import { estimateEmissionRate, plumeGrid } from '../engine/plume.js';
 
@@ -507,5 +510,51 @@ describe('Communities in heavy smoke at the start keep a labeled way out', () =>
     const r = startRoutes('CALIFORNIA_CHAPARRAL')('Canyon Ridge Drive');
     assert.equal(r.bestRoute, null);
     assert.equal(r.reason, 'exits-in-smoke');
+  });
+});
+
+describe('What the page and the report list', () => {
+  const route = (x, status = 'safe', smokeM = 0) => ({ target: { x, y: 0, name: `Exit ${x}` }, safety: { status, smokeM }, path: [] });
+  const zone = (name, x, routes, noRouteReason = null) => ({ name, x, y: 0, routes, noRouteReason });
+
+  test('every community appears once with its best route or its reason, however many there are', () => {
+    const zones = [
+      zone('A', 0, [route(9)]), zone('B', 1, [], 'smoke'), zone('C', 2, [route(9)]),
+      zone('D', 3, [route(9)]), zone('E', 4, [], 'fire'), zone('F', 5, [route(8, 'caution')]),
+    ];
+    const { routes, withoutRoute } = listRoutes(zones);
+    assert.deepEqual(routes.map((r) => r.zoneName), ['A', 'C', 'D', 'F']);
+    assert.deepEqual(withoutRoute, [{ zoneName: 'B', reason: 'smoke' }, { zoneName: 'E', reason: 'fire' }]);
+  });
+
+  test('a shelter row names its community and only uses exits that community may use', () => {
+    const zones = [zone('Near, one exit', 8, [route(5)]), zone('Far', 1, [route(5), route(9, 'caution')])];
+    const { routes } = listRoutes(zones, [{ x: 9, y: 0 }, { x: 5, y: 0 }]);
+    assert.deepEqual(routes.map((r) => [r.zoneName, r.target.name]), [
+      ['Near, one exit', 'Exit 5'], ['Far', 'Exit 5'], ['Far', 'Exit 9'],
+    ]);
+  });
+
+  test('a hazardous route is never described as open', () => {
+    assert.equal(describeRoutes([]), 'no safe route');
+    assert.equal(describeRoutes([route(1, 'blocked')]), 'only a hazardous route');
+    assert.equal(describeRoutes([route(1, 'blocked'), route(2, 'blocked')]), 'only hazardous routes');
+    assert.equal(describeRoutes([route(1), route(2, 'caution'), route(3, 'blocked')]), '2 routes open now');
+    assert.equal(describeRoutes([route(1, 'caution', 60)]), '1 route open now, starting in heavy smoke');
+  });
+
+  test('the report carries the label, the smoke walk, the names and the communities without a route', () => {
+    const sc = getScenario('MIDWEST_GRASSFIRE');
+    const report = exportSituationReport({
+      scenario: sc,
+      fireBehavior: computeFireBehavior(sc.fire),
+      grid: new FireGrid(5, 5),
+      zones: [],
+      routes: [{ ...route(9, 'caution', 42.4), zoneName: 'A', totalCost: 70, distanceM: 300 }],
+      zonesWithoutRoute: [{ zoneName: 'B', reason: 'smoke' }],
+    });
+    const [r] = report.evacuationRoutes;
+    assert.deepEqual([r.zoneName, r.targetName, r.status, r.heavySmokeWalkM], ['A', 'Exit 9', 'caution', 42]);
+    assert.deepEqual(report.zonesWithoutSafeRoute, [{ name: 'B', reason: 'smoke' }]);
   });
 });

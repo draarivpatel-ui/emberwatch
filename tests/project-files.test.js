@@ -38,6 +38,10 @@ function collectFiles(dir, extensions) {
 describe('Service Worker', () => {
   const sw = readProjectFile('sw.js');
 
+  test('install fetches fresh files, never copies from the HTTP cache', () => {
+    assert.match(sw, /cache\.addAll\(ASSETS\.map\(\(url\) => new Request\(url, \{ cache: 'reload' \}\)\)\)/);
+  });
+
   test('cache name is bumped to v8', () => {
     assert.ok(sw.includes("'emberwatch-v8'") || sw.includes('"emberwatch-v8"'),
       'sw.js should use cache name emberwatch-v8');

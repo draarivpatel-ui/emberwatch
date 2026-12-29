@@ -197,10 +197,11 @@ export function exportZonesGeoJSON(zones, options = {}) {
 /** Safety fields of a route for export; null means the fire has no path to it. */
 function routeSafetyFields(route) {
   if (!route.safety) return {};
-  const { status, worstAqi, fireArrivalMin } = route.safety;
+  const { status, worstAqi, smokeM, fireArrivalMin } = route.safety;
   return {
     status,
     worstAqi,
+    heavySmokeWalkM: Math.round(smokeM),
     fireArrivalMin: Number.isFinite(fireArrivalMin) ? Math.round(fireArrivalMin * 10) / 10 : null,
   };
 }
@@ -230,6 +231,7 @@ export function exportRoutesGeoJSON(routes, options = {}) {
         totalCost: Math.round(route.totalCost * 100) / 100,
         distanceM: route.distanceM || 0,
         targetName: route.target?.name || `Exit ${idx}`,
+        ...(route.zoneName ? { zoneName: route.zoneName } : {}),
         ...routeSafetyFields(route),
       },
     };
@@ -433,6 +435,7 @@ export function exportSituationReport(params) {
       priority: z.risk?.priority,
     })),
     evacuationRoutes: routes ? routes.map(r => ({
+      ...(r.zoneName ? { zoneName: r.zoneName, targetName: r.target?.name } : {}),
       distanceM: r.distanceM,
       totalCost: r.totalCost,
       waypoints: r.path.length,

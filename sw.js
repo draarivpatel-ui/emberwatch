@@ -27,7 +27,9 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS);
+      // Bypass the browser's HTTP cache: it can still hold files of the
+      // previous version, which would then stay in the new cache for good
+      return cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })));
     })
   );
   self.skipWaiting();
