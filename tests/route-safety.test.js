@@ -19,6 +19,7 @@ import {
   formatMinutes,
   listRoutes,
   MAX_SMOKE_WALK_M,
+  SMOKE_CAUTION_M,
   SPARE_TIME_MIN,
   WALKING_PACE_M_MIN,
 } from '../engine/evacuate.js';
@@ -776,6 +777,30 @@ describe('Urgency of the communities on the page', () => {
       }
     }
     assert.ok(checked > 50);
+  });
+
+  test('a cheaper way through more smoke never hides a way with at most 80 m of it', () => {
+    const cases = {
+      CALIFORNIA_CHAPARRAL: [['Oak View Elementary', 13], ['Oak View Elementary', 44], ['Sunset Hills Neighborhood', 15]],
+      WUI_SUBURB_SINGLE_EXIT: [['Foothills Elementary', 13], ['Foothills Elementary', 15]],
+    };
+    for (const [id, wanted] of Object.entries(cases)) {
+      const sc = getScenario(id);
+      const grid = start(sc);
+      let seed = 0;
+      for (const c of id) seed = ((seed << 5) - seed + c.charCodeAt(0)) | 0;
+      const random = createPRNG(Math.abs(seed));
+      for (let tick = 1; tick <= 44; tick++) {
+        stepFire(grid, { ...sc.fire, random, burnDurationTicks: 5 });
+        for (const [name] of wanted.filter(([, t]) => t === tick)) {
+          const z = pageZones(sc, grid).find((c) => c.name === name);
+          const best = z.routes[0].safety;
+          assert.equal(best.status, 'caution', `${name} tick ${tick}: ${best.smokeM} m of heavy smoke`);
+          assert.ok(best.smokeM > 0 && best.smokeM <= SMOKE_CAUTION_M);
+          assert.equal(z.risk.priority, 'IMMEDIATE');
+        }
+      }
+    }
   });
 
   test('Oak View Elementary stays IMMEDIATE while its only route gets tighter, with no dip in between', () => {

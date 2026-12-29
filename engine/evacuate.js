@@ -396,7 +396,7 @@ const HEAVY_SMOKE_FACTOR = 2;
  *   beside fire and from cells the fire could reach before the walker
  * @returns {{dist: Float64Array, prev: Int32Array, tooFar: boolean}}
  */
-function searchRoutes(grid, map, startIdx, targets, arrival = null) {
+function searchRoutes(grid, map, startIdx, targets, arrival = null, maxSmokeM = MAX_SMOKE_WALK_M) {
   const { width, height, cellSizeM } = grid;
   const total = width * height;
   const dist = new Float64Array(total).fill(Infinity);
@@ -461,7 +461,7 @@ function searchRoutes(grid, map, startIdx, targets, arrival = null) {
       openSteps(idx, true, (n, length) => {
         const m = smokeM[idx] + length * cellSizeM;
         const c = smokeCost[idx] + map.cost[n] * length * (map.smoky[n] ? HEAVY_SMOKE_FACTOR : 1);
-        if (m > MAX_SMOKE_WALK_M) { tooFar = true; return; }
+        if (m > maxSmokeM) { tooFar = true; return; }
         if (map.smoky[n] ? m >= smokeM[n] : c >= dist[n]) return;
         prev[n] = idx;
         walkedM[n] = m;
@@ -659,8 +659,8 @@ const STATUS_RANK = { safe: 0, caution: 1, blocked: 2 };
  * options.exits, falls back to targeting all grid-edge cells (legacy behavior).
  *
  * With options.arrival every route is judged as well (route.safety) and the
- * best label comes first, the lowest cost second. If fire spoils the route to
- * any exit, a second search looks for ways that keep clear of it.
+ * best label comes first, the lowest cost second. If the route to any exit
+ * is a hazard, a second search looks for ways that are not.
  *
  * @param {FireGrid} grid
  * @param {Array} plume
@@ -720,10 +720,12 @@ export function findEvacuationRoutes(grid, plume, start, options = {}) {
     return none(search.tooFar ? 'smoke-too-long' : 'cut-off');
   }
 
-  const spoiled = r => r.safety?.besideFire || r.safety?.spareMin < SPARE_TIME_MIN;
-  if (routes.some(spoiled) && !map.besideFire[startIdx]) {
-    const again = routes.filter(spoiled).map(r => grid.index(r.target.x, r.target.y));
-    const clear = collect(searchRoutes(grid, map, startIdx, again, arrival));
+  // The cheapest way can be a HAZARD while a dearer one is not: look for ways
+  // that keep clear of the fire and of any smoke walk over SMOKE_CAUTION_M
+  const hazards = routes.filter(r => r.safety?.status === 'blocked');
+  if (hazards.length > 0 && !map.besideFire[startIdx] && arrival[startIdx] >= SPARE_TIME_MIN) {
+    const again = hazards.map(r => grid.index(r.target.x, r.target.y));
+    const clear = collect(searchRoutes(grid, map, startIdx, again, arrival, SMOKE_CAUTION_M));
     routes = routes
       .map(r => {
         const other = clear.find(c => c.target === r.target);
