@@ -79,6 +79,18 @@ export const STABILITY_CLASSES = {
   F: { name: 'Stable',         sigmaY: [0.04, 0.0001], sigmaZ: [0.016, 0.0003] },
 };
 
+// Power-law approximations for Pasquill-Gifford curves:
+// sigma = 1000 * a * (x/1000)^b where x is in meters.
+// These are fitted coefficients for rural conditions.
+const DISPERSION_COEFFICIENTS = {
+  A: { sy_a: 0.22, sy_b: 0.894, sz_a: 0.20, sz_b: 0.894 },
+  B: { sy_a: 0.16, sy_b: 0.894, sz_a: 0.12, sz_b: 0.894 },
+  C: { sy_a: 0.11, sy_b: 0.894, sz_a: 0.08, sz_b: 0.894 },
+  D: { sy_a: 0.08, sy_b: 0.894, sz_a: 0.06, sz_b: 0.894 },
+  E: { sy_a: 0.06, sy_b: 0.894, sz_a: 0.03, sz_b: 0.897 },
+  F: { sy_a: 0.04, sy_b: 0.894, sz_a: 0.016, sz_b: 0.889 },
+};
+
 /**
  * Compute dispersion coefficients sigma_y and sigma_z (meters).
  * Uses Pasquill-Gifford curves: sigma = a * x^b where x is downwind distance in meters.
@@ -92,19 +104,7 @@ export function dispersionCoefficients(stabilityClass, downwindDistM) {
   const cls = STABILITY_CLASSES[stabilityClass] || STABILITY_CLASSES.D;
   const x = Math.max(1, downwindDistM);
 
-  // Power-law approximations for Pasquill-Gifford curves
-  // sigma_y = 1000 * a * (x/1000)^b  where x in meters
-  // These are fitted coefficients for rural conditions
-  const coeffs = {
-    A: { sy_a: 0.22, sy_b: 0.894, sz_a: 0.20, sz_b: 0.894 },
-    B: { sy_a: 0.16, sy_b: 0.894, sz_a: 0.12, sz_b: 0.894 },
-    C: { sy_a: 0.11, sy_b: 0.894, sz_a: 0.08, sz_b: 0.894 },
-    D: { sy_a: 0.08, sy_b: 0.894, sz_a: 0.06, sz_b: 0.894 },
-    E: { sy_a: 0.06, sy_b: 0.894, sz_a: 0.03, sz_b: 0.897 },
-    F: { sy_a: 0.04, sy_b: 0.894, sz_a: 0.016, sz_b: 0.889 },
-  };
-
-  const c = coeffs[stabilityClass] || coeffs.D;
+  const c = DISPERSION_COEFFICIENTS[stabilityClass] || DISPERSION_COEFFICIENTS.D;
   const xKm = x / 1000;
 
   const sigmaY = 1000 * c.sy_a * Math.pow(xKm, c.sy_b);

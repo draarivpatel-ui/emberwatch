@@ -457,7 +457,9 @@ function searchRoutes(grid, map, startIdx, targets, arrival = null) {
     queue.push(0, startIdx);
   }
 
-  const open = new Set(targets);
+  // Leave out exits nobody can enter, or the search floods the whole map
+  const open = new Set(targets.filter(i => map.cost[i] !== Infinity && !map.smoky[i] &&
+    !(arrival && map.besideFire[i])));
   while (queue.size > 0 && open.size > 0) {
     const [, idx] = queue.pop();
     if (visited[idx]) continue;
