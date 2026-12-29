@@ -992,12 +992,6 @@ function render() {
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2;
       ctx.stroke();
-
-      // Zone label
-      ctx.fillStyle = getCssVar('--text-primary');
-      ctx.font = '10px -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(zone.name, px, py - r - 4);
     }
   }
 
@@ -1045,6 +1039,24 @@ function render() {
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1.5;
       ctx.stroke();
+    }
+  }
+
+  // Draw community names last, so no route crosses them. White on a dark outline
+  // reads on the dark map in both themes and on paper.
+  if (state.showZones) {
+    ctx.font = '600 10px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fillStyle = '#fff';
+    for (const zone of state.zones) {
+      const half = ctx.measureText(zone.name).width / 2 + 3;
+      const x = Math.max(half, Math.min(W - half, offsetX + zone.x * cellSize + cellSize / 2));
+      const y = offsetY + zone.y * cellSize + cellSize / 2 - (state.selectedZoneName === zone.name ? 14 : 11);
+      ctx.strokeText(zone.name, x, y);
+      ctx.fillText(zone.name, x, y);
     }
   }
 
