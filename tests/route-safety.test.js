@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { FireGrid, CELL_STATE, createPRNG, stepFire } from '../engine/cellular.js';
 import {
   assessRoute,
+  assessZones,
   cellCost,
+  computeEvacuationRisk,
   describeRoutes,
   dijkstraSafeRoute,
   findEvacuationRoutes,
@@ -602,5 +604,45 @@ describe('What the page and the report list', () => {
     const [r] = report.evacuationRoutes;
     assert.deepEqual([r.zoneName, r.targetName, r.status, r.heavySmokeWalkM], ['A', 'Exit 9', 'caution', 42]);
     assert.deepEqual(report.zonesWithoutSafeRoute, [{ name: 'B', reason: 'smoke' }]);
+  });
+});
+
+describe('Urgency of the communities on the page', () => {
+  // The same call the page makes, on the same scenario zones
+  const pageZones = (sc, grid) => {
+    const burning = [];
+    grid.cells.forEach((c, i) => { if (c === BURNING) burning.push([i % grid.width, Math.floor(i / grid.width)]); });
+    const { cellSizeM } = sc.grid;
+    const middle = (k) => burning.length
+      ? burning.reduce((sum, c) => sum + c[k], 0) / burning.length
+      : [sc.ignitions[0].x, sc.ignitions[0].y][k];
+    const plume = plumeGrid({
+      ...sc.plume,
+      emissionRateGs: Math.max(
+        estimateEmissionRate(computeFireBehavior(sc.fire), burning.length * cellSizeM),
+        sc.plume.emissionRateGs * 0.1
+      ),
+      windDirectionDeg: sc.fire.windDirectionDeg,
+      sourceX: middle(0) * cellSizeM,
+      sourceY: middle(1) * cellSizeM,
+      gridWidth: grid.width,
+      gridHeight: grid.height,
+      cellSizeM,
+    });
+    return assessZones(grid, plume, sc.zones, sc.fire, (z) => getZoneExits(sc, z));
+  };
+  const start = (sc) => {
+    const grid = new FireGrid(sc.grid.width, sc.grid.height, sc.grid.cellSizeM);
+    applyScenario(grid, sc);
+    return grid;
+  };
+
+  test('each community is scored as the kind of place it is', () => {
+    for (const sc of listScenarios()) {
+      for (const z of pageZones(sc, start(sc))) {
+        assert.equal(z.risk.zoneType, z.type, z.name);
+        assert.equal(z.risk.score, computeEvacuationRisk({ ...z, zoneType: z.type }).score, z.name);
+      }
+    }
   });
 });

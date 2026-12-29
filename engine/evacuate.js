@@ -193,7 +193,7 @@ export function computeEvacuationRisk(params) {
  */
 export function rankZonesByRisk(zones) {
   return zones
-    .map(z => ({ ...z, risk: computeEvacuationRisk(z) }))
+    .map(z => ({ ...z, risk: computeEvacuationRisk({ zoneType: z.type, ...z }) }))
     .sort((a, b) => b.risk.score - a.risk.score);
 }
 
