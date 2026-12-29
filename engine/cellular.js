@@ -84,6 +84,28 @@ export class FireGrid {
   }
 
   /**
+   * True if fire can never enter this cell: water, rock, firebreak,
+   * retardant, ground without fuel, or anything off the map.
+   */
+  isBarrier(x, y) {
+    if (!this.inBounds(x, y)) return true;
+    const idx = this.index(x, y);
+    const s = this.cells[idx];
+    return s === CELL_STATE.UNBURNABLE || s === CELL_STATE.FIREBREAK ||
+      s === CELL_STATE.RETARDANT || this.fuelLoad[idx] <= 0;
+  }
+
+  /**
+   * True if a diagonal step between two cells is sealed because both cells
+   * beside the shared corner are barriers. A slanted line is a staircase of
+   * cells that touch only at corners, so without this rule fire would pass
+   * through every step of it. Straight steps are never sealed.
+   */
+  isCornerSealed(x0, y0, x1, y1) {
+    return x0 !== x1 && y0 !== y1 && this.isBarrier(x1, y0) && this.isBarrier(x0, y1);
+  }
+
+  /**
    * Set a rectangular region to a specific state.
    */
   fillRect(x0, y0, x1, y1, state) {
@@ -96,7 +118,8 @@ export class FireGrid {
 
   /**
    * Draw a line of cells (Bresenham) with a given state.
-   * Used for firebreaks and retardant lines.
+   * Used for firebreaks and retardant lines. The cells of a slanted line
+   * touch at corners; isCornerSealed() is what makes such a line hold.
    */
   drawLine(x0, y0, x1, y1, state) {
     const dx = Math.abs(x1 - x0);
@@ -190,6 +213,7 @@ export class FireGrid {
    * Only UNBURNABLE, FIREBREAK, RETARDANT, and out-of-bounds count as
    * containment lines. BURNED cells do NOT count: spent fuel can re-ignite
    * from adjacent burning cells and does not represent a held fireline.
+   * A diagonal edge sealed by barriers on both sides is held as well.
    */
   containmentPercent() {
     let perimeterCells = 0;
@@ -209,7 +233,7 @@ export class FireGrid {
           const ns = this.getState(nx, ny);
           if (ns === CELL_STATE.UNBURNABLE || ns === CELL_STATE.FIREBREAK ||
               ns === CELL_STATE.RETARDANT ||
-              !this.inBounds(nx, ny)) {
+              !this.inBounds(nx, ny) || this.isCornerSealed(x, y, nx, ny)) {
             containedEdges++;
           }
         }
@@ -338,6 +362,9 @@ export function stepFire(grid, params) {
         // Can only ignite UNBURNED cells with fuel
         if (nState !== CELL_STATE.UNBURNED) continue;
         if (grid.fuelLoad[nIdx] <= 0) continue;
+
+        // Fire cannot squeeze between two barrier cells that touch at a corner
+        if (grid.isCornerSealed(x, y, nx, ny)) continue;
 
         // Compute directional ROS toward this neighbor
         const dirRos = directionalRos(headRosMMin, lbRatio, n.az, maxDirDeg);
