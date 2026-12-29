@@ -445,11 +445,16 @@ export function dijkstraSafeRoute(grid, plume, start, end, options = {}) {
 /** Assumed walking pace of people on a route, in meters per minute (4.8 km/h). */
 export const WALKING_PACE_M_MIN = 80;
 
+/** A route the fire could reach within this many minutes is never called safe. */
+export const FIRE_MARGIN_MIN = 30;
+
 /**
  * Earliest time in minutes at which the fire could reach each cell, if the
- * wind and fuel stay as they are. Shortest travel time over the same spread
- * rates, barriers and corner rule that stepFire() uses, without its chance
- * and without its limit of one cell per tick.
+ * wind and fuel stay as they are. Uses the spread rates, barriers and corner
+ * rule of stepFire(). stepFire() lets fire enter any open neighbor within one
+ * tick by chance, even against the wind, so each step here takes one tick at
+ * most, and less where the computed rate of spread is faster than that. The
+ * fire on the map can therefore arrive later than this but never sooner.
  *
  * @param {FireGrid} grid
  * @param {Object} fireParams - Same fire inputs as stepFire()
@@ -457,6 +462,7 @@ export const WALKING_PACE_M_MIN = 80;
  */
 export function fireArrivalMinutes(grid, fireParams) {
   const fb = computeFireBehavior(fireParams);
+  const tickMinutes = fireParams.tickMinutes ?? 1;
   const minutes = new Float64Array(grid.width * grid.height).fill(Infinity);
   const queue = new MinHeap();
   for (let i = 0; i < minutes.length; i++) {
@@ -477,7 +483,7 @@ export function fireArrivalMinutes(grid, fireParams) {
       const rate = cellSpreadRate(grid, x, y, step, fb, 1);
       if (!(rate > 0)) continue;
       const nIdx = grid.index(nx, ny);
-      const t = now + step.dist / rate;
+      const t = now + Math.min(tickMinutes, step.dist / rate);
       if (t < minutes[nIdx]) {
         minutes[nIdx] = t;
         queue.push(t, nIdx);
@@ -493,7 +499,8 @@ export function fireArrivalMinutes(grid, fireParams) {
  * blocked: it touches fire or smoke over the limit, passes beside a burning
  *          cell, or the fire could reach some part of it before a person
  *          walking the route is past. Very costly routes count as well.
- * caution: it crosses AQI above 100 or is costly overall.
+ * caution: it crosses AQI above 100, is costly overall, or the fire could
+ *          reach it within FIRE_MARGIN_MIN.
  * safe:    none of the above.
  *
  * @param {FireGrid} grid
@@ -530,7 +537,7 @@ export function assessRoute(grid, plume, route, arrival = null, options = {}) {
   });
 
   let status = 'safe';
-  if (worstAqi > 100 || route.totalCost >= 50) status = 'caution';
+  if (worstAqi > 100 || route.totalCost >= 50 || fireArrivalMin <= FIRE_MARGIN_MIN) status = 'caution';
   if (closed || besideFire || cutOff || route.totalCost >= 200) status = 'blocked';
   return { status, worstAqi, fireArrivalMin, cutOff, besideFire };
 }

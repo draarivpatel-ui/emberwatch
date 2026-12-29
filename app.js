@@ -667,8 +667,7 @@ function updateRouteList() {
 }
 
 function formatMinutes(min) {
-  if (min < 1) return 'under 1 min';
-  return min < 60 ? `about ${Math.round(min)} min` : `about ${Math.round(min / 60)} hr`;
+  return min < 1 ? 'under 1 min' : `as little as ${Math.floor(min)} min`;
 }
 
 function buildWeightsList() {
@@ -1484,7 +1483,10 @@ function computeRoutes() {
 function updateRoutes() {
   state.routes = [];
   const withoutRoute = new Map();
-  const arrival = fireArrivalMinutes(state.grid, getFireParams());
+  const arrival = fireArrivalMinutes(state.grid, {
+    ...getFireParams(),
+    tickMinutes: state.scenario?.fire?.tickMinutes || 1,
+  });
   const addRoute = (route, zone, targetName) => state.routes.push({
     ...route,
     zoneName: zone.name,

@@ -145,12 +145,38 @@ describe('Routes that turn unsafe as the fire arrives', () => {
   test('arrival on flat even ground equals distance over the head rate of spread', () => {
     const g = new FireGrid(21, 21);
     g.ignite(10, 10, 8);
-    const wind = { ...calm, windSpeedMph: 20, windDirectionDeg: 270 };
+    const wind = { ...calm, windSpeedMph: 20, windDirectionDeg: 270, tickMinutes: 2 };
     const t = fireArrivalMinutes(g, wind);
     const east = t[g.index(20, 10)];
     const west = t[g.index(0, 10)];
-    assert.ok(Math.abs(east / t[g.index(15, 10)] - 2) < 1e-9);
+    assert.ok(Math.abs(east - 300 / computeFireBehavior(wind).headRosMMin) < 1e-6);
     assert.ok(west > east, 'fire backs into the wind more slowly');
+    assert.equal(west, 20, 'one tick per cell at most, so the estimate is never too late');
+  });
+
+  test('the simulated fire never beats the arrival estimate, in 40 runs of all scenarios', () => {
+    for (const sc of listScenarios()) {
+      for (let seed = 1; seed <= 10; seed++) {
+        const g = new FireGrid(sc.grid.width, sc.grid.height, sc.grid.cellSizeM);
+        applyScenario(g, sc);
+        const lines = createPRNG(seed + 500);
+        const pick = (n) => Math.floor(lines() * n);
+        for (let i = 0; i < 3; i++) {
+          g.drawLine(pick(60), pick(40), pick(60), pick(40), FIREBREAK);
+        }
+        const arrival = fireArrivalMinutes(g, sc.fire);
+        const random = createPRNG(seed);
+        for (let tick = 1; tick <= 80; tick++) {
+          const before = g.cells.slice();
+          stepFire(g, { ...sc.fire, random, burnDurationTicks: 5 });
+          g.cells.forEach((s, i) => {
+            if (s !== BURNING || before[i] === BURNING) return;
+            assert.ok(tick * sc.fire.tickMinutes >= arrival[i] - 1e-9,
+              `${sc.id} seed ${seed}: cell ${i} burned at ${tick * sc.fire.tickMinutes} min, estimate ${arrival[i]}`);
+          });
+        }
+      }
+    }
   });
 
   test('a clear route far from any fire is safe', () => {
@@ -169,6 +195,15 @@ describe('Routes that turn unsafe as the fire arrives', () => {
     const a = assessRoute(g, null, route, fireArrivalMinutes(g, wind));
     assert.equal(a.cutOff, true);
     assert.equal(a.status, 'blocked');
+  });
+
+  test('a route the fire could reach within half an hour is caution, even if walkers get past', () => {
+    const g = new FireGrid(21, 21);
+    g.ignite(10, 20, 8);
+    const near = assessRoute(g, null, straight(g), fireArrivalMinutes(g, { ...calm, tickMinutes: 2.5 }));
+    assert.equal(near.cutOff, false);
+    assert.ok(near.fireArrivalMin <= 30);
+    assert.equal(near.status, 'caution');
   });
 
   test('a slanted firebreak between fire and route makes the route safe again', () => {
@@ -229,7 +264,7 @@ describe('Routes that turn unsafe as the fire arrives', () => {
         stepFire(g, main);
       }
     }
-    assert.ok(walked > 50, `only ${walked} safe routes were walked`);
+    assert.ok(walked > 20, `only ${walked} safe routes were walked`);
   });
 });
 
