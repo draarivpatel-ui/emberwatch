@@ -38,15 +38,16 @@ function collectFiles(dir, extensions) {
 describe('Service Worker', () => {
   const sw = readProjectFile('sw.js');
 
-  test('cache name is bumped to v7', () => {
-    assert.ok(sw.includes("'emberwatch-v7'") || sw.includes('"emberwatch-v7"'),
-      'sw.js should use cache name emberwatch-v7');
+  test('cache name is bumped to v8', () => {
+    assert.ok(sw.includes("'emberwatch-v8'") || sw.includes('"emberwatch-v8"'),
+      'sw.js should use cache name emberwatch-v8');
     assert.ok(!sw.includes('emberwatch-v1'), 'old v1 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v2'), 'old v2 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v3'), 'old v3 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v4'), 'old v4 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v5'), 'old v5 cache name should be gone');
     assert.ok(!sw.includes('emberwatch-v6'), 'old v6 cache name should be gone');
+    assert.ok(!sw.includes('emberwatch-v7'), 'old v7 cache name should be gone');
   });
 
   test('cache.match passes ignoreSearch for query-string URLs', () => {

@@ -41,7 +41,7 @@ The application combines three scientific models plus a trained on-device machin
 3. **Physics-Coupled Evacuation Urgency Classifier**: a 2-layer MLP (tanh hidden, softmax output) with a 5-member bootstrap ensemble, trained on-device at load time via seeded gradient descent. Ground-truth labels come from coupled nonlinear wildfire physics (Rothermel fireline arrival time, Gaussian plume AQI exceedance, road-corridor bottleneck interactions, stochastic wind-gust shifts), not a simple linear formula. Includes Brier score calibration, reliability bins, and ensemble uncertainty quantification.
 4. **Dijkstra shortest-safe-path routing** with a binary min-heap priority queue (O((V+E) log V)) to discrete road exit nodes for evacuation corridor optimization.
 
-An interactive 2D cellular automata fire perimeter simulator ties these models together on an HTML5 Canvas, allowing users to drop ignition points, draw firebreaks and retardant lines, and watch deterministic fire spread with real-time burned-area and containment telemetry. Containment counting excludes BURNED cells: only UNBURNABLE, FIREBREAK, RETARDANT, and out-of-bounds edges count as held fireline.
+An interactive 2D cellular automata fire perimeter simulator ties these models together on an HTML5 Canvas, allowing users to drop ignition points, draw firebreaks and retardant lines, and watch deterministic fire spread with real-time burned-area and containment telemetry. Containment counting excludes BURNED cells: only UNBURNABLE, FIREBREAK, RETARDANT, and out-of-bounds edges, plus corners sealed between two barriers, count as held fireline.
 
 ---
 
@@ -49,14 +49,16 @@ An interactive 2D cellular automata fire perimeter simulator ties these models t
 
 - **Deterministic fire physics**: Rothermel surface fire spread with 4 Anderson fuel models (Short Grass FM1, Chaparral Brush FM4, Timber Litter FM10, Slash FM12), standard mineral damping (eta_s = 0.4174 for S_e = 0.01), standard load-weighted characteristic sigma
 - **Interactive canvas simulation**: Click to ignite, draw firebreaks and retardant lines, watch fire spread with wind and slope bias; the UI slope slider is wired directly into the spread engine
+- **Firebreaks that hold at any angle**: fire cannot pass between two barrier cells that touch at a corner, so a slanted or freehand line holds as well as a straight one
 - **Real-time telemetry**: Burned area (hectares), containment percentage (BURNED cells excluded from containment lines), active burning cells, head fire ROS
 - **Gaussian smoke plume**: Downwind PM2.5 concentrations mapped to US EPA AQI categories with 6 continuous breakpoint levels (no gaps); emission rates scale with actual Rothermel fuel consumption (chaparral emits ~28x more PM2.5 than short grass at equal 20 mph wind and fire front length); smoke travels in the same compass direction as the fire
 - **Physics-coupled ML classifier**: 2-layer MLP with 5-member bootstrap ensemble trained at load time on 850 physics-generated scenarios (600 train / 250 held-out), with live class probabilities, ensemble uncertainty (95% CI), Brier score calibration, reliability bins, learned feature importances, and held-out accuracy/F1/Brier displayed in the UI alongside majority-class and distance-only rule baselines
 - **Discrete road exit routing**: Dijkstra shortest-safe-path corridors with binary min-heap (O((V+E) log V)) to named road exit nodes (1-3 per scenario); single-exit neighborhoods genuinely lose their only route when it is threatened
+- **Route labels that look ahead**: each route is checked against fire, smoke, and the time the fire could reach it, and is updated while the simulation runs
 - **4 regional scenarios**: California Chaparral (Santa Ana), Midwest Grassfire (Cold Front), Pacific NW Timber Ridge, WUI Suburb Single-Exit
 - **6-step Show me tour**: Narrated walkthrough from scenario load to situation report export
 - **Export formats**: GeoJSON (fire perimeter, smoke plume, vulnerable zones, evacuation routes, each with per-scenario geographic origins), CSV (telemetry, fire behavior, zone risk), JSON (full situation report)
-- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v7); fully functional without network
+- **Offline-first**: Service worker caches all assets under an app-namespaced cache (emberwatch-v8); fully functional without network
 - **Light and dark themes**: Emergency-operations editorial UI, responsive at 390px and 1280px
 - **Zero external URLs**: No CDNs, no external fonts, no analytics, no network calls
 
@@ -110,6 +112,16 @@ The characteristic surface-area-to-volume ratio uses the standard Rothermel (197
 | Terrain Slope | 0-60 deg | Slope steepness, wired from the UI slider into both the Rothermel engine and the cellular automata |
 | Slope Aspect | 0-359 deg | Direction slope faces (downhill); uphill is the opposite direction |
 | Dead Fuel Moisture | 1-50% | Fine dead fuel moisture content |
+
+### Fire Spread on the Map
+
+Fire moves from a burning cell to its 8 neighbors. A diagonal move is blocked when both cells beside the shared corner are barriers (firebreak, retardant, unburnable ground, or ground without fuel).
+
+Simplifications:
+
+- Embers are not modeled, so a line that holds here could still be crossed by spotting in a real fire.
+- Fire on the map moves at most one cell per tick, so in strong wind it moves more slowly than the computed rate of spread.
+- A firebreak or retardant line holds for the whole run, whatever the flame length.
 
 Grid convention shared by the fire and smoke engines: grid X increases east, grid Y increases south (screen down; up = North = -dy). Wind FROM the north therefore drives both fire and smoke south.
 
@@ -207,10 +219,20 @@ Shortest-safe-path routing on the fire grid using Dijkstra's algorithm with a **
 
 - Active fire cells: impassable (infinite cost)
 - Unburnable terrain: impassable
-- Burned cells: 3x base cost (residual hazard)
-- Firebreak cells: 2x base cost (cleared but exposed)
+- Burned cells: 3x base cost (residual hazard), plus smoke cost
+- Firebreak cells: 2x base cost (cleared but exposed), plus smoke cost
 - Smoke cells: cost scales with AQI severity level
-- Cells above max safe AQI (150, unified across the app and docs): impassable
+- Cells above max safe AQI (150, unified across the app and docs): impassable on every kind of ground, including the starting cell
+- Diagonal steps: closed if they brush a burning cell or squeeze between two closed cells
+
+A route is labeled SAFE only if it avoids AQI above 100, does not pass beside a burning cell, costs less than 50, and the fire could not reach any part of it before a person walking it is past. AQI from 101 to 150 or a cost of 50 or more gives CAUTION. A route beside flames, one the fire could cut off, or one costing 200 or more is labeled HAZARD. A community with no route is listed as NO SAFE ROUTE with the reason.
+
+Simplifications:
+
+- People are assumed to walk at 4.8 km/h, starting now.
+- Fire arrival uses the computed spread rates with the current wind and fuel held constant, and does not include the chance built into the map simulation.
+- The smoke forecast is not projected ahead, so a label can change as the smoke moves.
+- Heat from flames is not modeled beyond the rule about burning cells beside the route.
 
 ---
 
@@ -280,7 +302,7 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 
 ## Testing
 
-**515 deterministic unit tests** across 7 test files, all passing:
+**559 deterministic unit tests** across 9 test files, all passing:
 
 | Test File | Tests | Coverage |
 |---|---|---|
@@ -290,7 +312,9 @@ Deploy to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3). The `.n
 | `tests/evacuate.test.js` | 83 | Zone types, learned importances, ML model integration, discrete road exit routing, single-exit IMMEDIATE regression, Dijkstra routing with min-heap, fire distance |
 | `tests/scenarios-export.test.js` | 109 | Scenario definitions, road exits, geographic origins, narration accuracy vs computed ROS, slope slider sensitivity across all 4 scenarios, vector wind+slope combination, CSV formula injection and RFC 4180 sanitization, terrain, GeoJSON/CSV export, full pipeline integration |
 | `tests/ml-model.test.js` | 45 | Physics-coupled dataset determinism, nonlinear ground truth verification, 600/250 split, training determinism, ensemble architecture, baseline comparison (beats majority AND linear rule on accuracy/F1/Brier), Brier score, reliability bins, ECE, uncertainty quantification, inference, importances, model card |
-| `tests/project-files.test.js` | 19 | Service worker cache safety (v7), ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
+| `tests/barriers.test.js` | 12 | Slanted, short, long, crossing, freehand, and map-edge barrier lines at every angle and in both directions, the corner rule, containment at sealed corners |
+| `tests/route-safety.test.js` | 32 | Smoke on every kind of ground, routes that touch fire, 300 random maps, fire arrival time, route labels, walking safe routes through the simulated fire, route length, tour narration about routes |
+| `tests/project-files.test.js` | 19 | Service worker cache safety (v8), ignoreSearch, sync waitUntil, h1/heading structure, WCAG AA contrast, MIT license, .nojekyll, determinism and path constraints, documentation constraints |
 
 ### Test Categories
 
@@ -319,7 +343,7 @@ emberwatch/
   index.html                   # Main application shell
   app.js                       # UI wiring, canvas rendering, interactions
   styles.css                   # Emergency-ops editorial UI (light + dark)
-  sw.js                        # Offline service worker (emberwatch-v7 cache)
+  sw.js                        # Offline service worker (emberwatch-v8 cache)
   check.js                     # Syntax + URL + determinism + docs validator
   package.json                 # npm test / npm run check scripts
   LICENSE                      # MIT License
@@ -339,6 +363,8 @@ emberwatch/
     scenarios-export.test.js
     ml-model.test.js
     project-files.test.js
+    barriers.test.js
+    route-safety.test.js
   README.md                    # This file
   DEVPOST_SUBMISSION_PACK.md   # Hackathon submission documentation
 ```
@@ -397,7 +423,7 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
 
 - **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
-- **Automated verification**: correctness claims rest on the 515-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
+- **Automated verification**: correctness claims rest on the 559-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 

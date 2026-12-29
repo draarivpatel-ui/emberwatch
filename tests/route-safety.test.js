@@ -14,7 +14,9 @@ import {
   fireArrivalMinutes,
   WALKING_PACE_M_MIN,
 } from '../engine/evacuate.js';
-import { applyScenario, getZoneExits, listScenarios } from '../engine/scenarios.js';
+import { applyScenario, getScenario, getZoneExits, listScenarios } from '../engine/scenarios.js';
+import { computeFireBehavior } from '../engine/rothermel.js';
+import { estimateEmissionRate, plumeGrid } from '../engine/plume.js';
 
 const { UNBURNABLE, UNBURNED, BURNING, BURNED, FIREBREAK, RETARDANT } = CELL_STATE;
 const GROUND = { UNBURNED, BURNED, FIREBREAK, RETARDANT };
@@ -237,5 +239,59 @@ describe('Route length', () => {
     const r = dijkstraSafeRoute(g, null, { x: 0, y: 0 }, { x: 10, y: 10 });
     assert.ok(Math.abs(r.distanceM - 10 * Math.SQRT2 * 30) < 1e-6);
     assert.equal(dijkstraSafeRoute(g, null, { x: 0, y: 0 }, { x: 10, y: 0 }).distanceM, 300);
+  });
+});
+
+describe('Tour narration about routes matches the router', () => {
+  /** Best exit per zone at the route step of the tour: 10 ticks in, page seed. */
+  function tourRoutes(id) {
+    const sc = getScenario(id);
+    const { width, height, cellSizeM } = sc.grid;
+    const g = new FireGrid(width, height, cellSizeM);
+    applyScenario(g, sc);
+    let seed = 0;
+    for (const ch of id) seed = ((seed << 5) - seed + ch.charCodeAt(0)) | 0;
+    const random = createPRNG(Math.abs(seed));
+    for (let i = 0; i < 10; i++) stepFire(g, { ...sc.fire, random, burnDurationTicks: 5 });
+    const burning = [];
+    g.cells.forEach((s, i) => { if (s === BURNING) burning.push([i % width, Math.floor(i / width)]); });
+    const mean = (k) => burning.reduce((sum, c) => sum + c[k], 0) / burning.length;
+    const plume = plumeGrid({
+      ...sc.plume,
+      emissionRateGs: Math.max(
+        estimateEmissionRate(computeFireBehavior(sc.fire), burning.length * cellSizeM),
+        sc.plume.emissionRateGs * 0.1
+      ),
+      windDirectionDeg: sc.fire.windDirectionDeg,
+      sourceX: mean(0) * cellSizeM,
+      sourceY: mean(1) * cellSizeM,
+      gridWidth: width,
+      gridHeight: height,
+      cellSizeM,
+    });
+    return Object.fromEntries(sc.zones.map((z) => [
+      z.name,
+      findEvacuationRoutes(g, plume, z, { exits: getZoneExits(sc, z) }).bestRoute?.target.name || null,
+    ]));
+  }
+
+  test('California: only Valley Medical Center has a route, to North Ridge Shelter', () => {
+    const { 'Valley Medical Center': open, ...rest } = tourRoutes('CALIFORNIA_CHAPARRAL');
+    assert.equal(open, 'North Ridge Shelter');
+    assert.ok(Object.values(rest).every((r) => r === null));
+    assert.match(getScenario('CALIFORNIA_CHAPARRAL').demoNarrative[4], /Valley Medical Center.*North Ridge Shelter/);
+  });
+
+  test('Midwest: Pecan Grove and Highway 71 have none, Prairie View goes to the Community Center', () => {
+    const r = tourRoutes('MIDWEST_GRASSFIRE');
+    assert.equal(r['Pecan Grove Ranch Homes'], null);
+    assert.equal(r['Highway 71 Business District'], null);
+    assert.equal(r['Prairie View Charter School'], 'Community Center Shelter');
+  });
+
+  test('WUI suburb: only Mountain View Assisted Living has a route', () => {
+    const { 'Mountain View Assisted Living': open, ...rest } = tourRoutes('WUI_SUBURB_SINGLE_EXIT');
+    assert.ok(open);
+    assert.ok(Object.values(rest).every((r) => r === null));
   });
 });

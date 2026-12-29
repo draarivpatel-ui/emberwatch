@@ -8,7 +8,7 @@
  */
 
 const CACHE_PREFIX = 'emberwatch-';
-const CACHE_NAME = 'emberwatch-v7';
+const CACHE_NAME = 'emberwatch-v8';
 const ASSETS = [
   './',
   './index.html',
