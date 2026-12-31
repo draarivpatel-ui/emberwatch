@@ -428,9 +428,8 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 
 ## Development Process
 
-This project was built by a solo developer with AI coding assistance, and verified with an automated test suite:
+AI coding tools wrote most of the code and tests.
 
-- **Solo developer, AI-assisted implementation**: engine modules, UI, service worker, check script, and tests were drafted with an AI coding agent under the developer's direction; all architecture, model selection, and final decisions were made by the human developer.
 - **Automated verification**: correctness claims rest on the 600-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
 - **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.

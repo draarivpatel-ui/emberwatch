@@ -131,7 +131,7 @@ What makes this genuinely difficult ML, not decorative:
 - **Uncertainty quantification**: the 5-member bootstrap ensemble provides per-prediction 95% confidence intervals, correctly signaling low confidence on ambiguous inputs.
 - **Interpretability**: every prediction ships with its full probability distribution, ensemble uncertainty interval, and per-feature attribution breakdown.
 
-Additionally, the entire application was developed with AI coding assistance (disclosed below), and the project is submitted to an AI-focused hackathon.
+AI coding tools wrote most of the code and tests (disclosed below), and the project is submitted to an AI-focused hackathon.
 
 ---
 
@@ -205,7 +205,7 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 
 ## Development Process
 
-- **Solo developer, AI-assisted**: a solo developer directed the project; engine modules, UI, and tests were drafted with an AI coding agent under the developer's direction, with all architecture, model selection, and final decisions made by the human developer.
+- **AI assistance**: AI coding tools wrote most of the code and tests.
 - **Automated verification over manual claims**: correctness rests on the 600-test automated suite (`npm test`) and the `npm run check` validator, which enforce syntax, zero external URLs, determinism, path hygiene, and documentation constraints. Reported metrics (74.0% held-out accuracy, 70.8% macro F1, 0.3473 Brier) are measured values produced by the suite.
 - **Audit-driven iteration**: an independent model audit identified concrete weaknesses (decorative ML with linear labels presented as AI, hardcoded emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitle clutter); each fix ships with a regression test.
 - **Honest disclosure**: limitations of the synthetic training data and the model are stated explicitly in the UI, README, and this pack rather than overclaimed.
