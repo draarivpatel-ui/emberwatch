@@ -1,7 +1,6 @@
 # EmberWatch - Devpost Submission Pack
 
 **Hackathon:** AI for Humanity (https://ai-for-humanity.devpost.com/)
-**Submission Deadline:** December 27, 2026
 **Track:** Worldwide
 
 ---
@@ -131,7 +130,7 @@ What makes this genuinely difficult ML, not decorative:
 - **Uncertainty quantification**: the 5-member bootstrap ensemble provides per-prediction 95% confidence intervals, correctly signaling low confidence on ambiguous inputs.
 - **Interpretability**: every prediction ships with its full probability distribution, ensemble uncertainty interval, and per-feature attribution breakdown.
 
-AI coding tools wrote most of the code and tests (disclosed below), and the project is submitted to an AI-focused hackathon.
+AI coding tools wrote most of the code and tests.
 
 ---
 
@@ -194,7 +193,7 @@ npm run check
 
 Because the trained classifier supports evacuation triage, a high-stakes use case, we document its limits explicitly in the UI and in the README:
 
-- **False-negative evacuation risks**: under-predicting urgency is the dangerous failure mode. Held-out per-class F1 for IMMEDIATE is 84.0%, so roughly 1 in 6 truly-IMMEDIATE synthetic cases is missed. The score is decision support, never decision authority.
+- **False-negative evacuation risks**: under-predicting urgency is the dangerous failure mode. The held-out F1 for IMMEDIATE is 84.0%. Of the 23 truly IMMEDIATE cases in the held-out set, the model rated 2 one level too low. That is a small sample. The score is decision support, never decision authority.
 - **Synthetic-training bias**: the model trains on 850 synthetic scenarios labeled by coupled physics simulations, not real evacuation records. The physics models are simplified. Real-world accuracy is unknown and likely lower; rare but critical fire/road-topology combinations may be under-represented.
 - **Calibration awareness**: Brier score 0.3473 and ECE 0.0394 indicate reasonable but imperfect calibration. Ensemble 95% confidence intervals help users identify low-confidence predictions.
 - **Human-in-the-loop requirement**: a human decision-maker must remain in the loop for every evacuation decision.
@@ -207,12 +206,11 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 
 - **AI assistance**: AI coding tools wrote most of the code and tests.
 - **Automated verification over manual claims**: correctness rests on the 600-test automated suite (`npm test`) and the `npm run check` validator, which enforce syntax, zero external URLs, determinism, path hygiene, and documentation constraints. Reported metrics (74.0% held-out accuracy, 70.8% macro F1, 0.3473 Brier) are measured values produced by the suite.
-- **Audit-driven iteration**: an independent model audit identified concrete weaknesses (decorative ML with linear labels presented as AI, hardcoded emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitle clutter); each fix ships with a regression test.
 - **Honest disclosure**: limitations of the synthetic training data and the model are stated explicitly in the UI, README, and this pack rather than overclaimed.
 
 ---
 
-## What Makes EmberWatch Judge-Worthy
+## What EmberWatch Offers
 
 1. **Genuine runtime AI with verified superiority**: a real 2-layer MLP with 5-member bootstrap ensemble trained on-device at load time on physics-coupled nonlinear labels, verified to beat both majority-class and distance-only rule baselines on accuracy, macro F1, and Brier score, with calibration metrics (Brier, ECE, reliability bins) and uncertainty quantification (95% CI) displayed in the UI.
 
@@ -222,7 +220,7 @@ Because the trained classifier supports evacuation triage, a high-stakes use cas
 
 4. **Offline-first design**: during wildfires, connectivity fails first. EmberWatch works entirely offline after initial load, directly addressing a real emergency-response constraint.
 
-5. **Deterministic and tested**: 600 passing tests verify monotonicity, containment correctness, breakpoint continuity, routing avoidance, model metrics, baseline superiority, calibration, and reproducibility. Judges can run `npm test` and verify every claim.
+5. **Deterministic and tested**: 600 passing tests verify monotonicity, containment correctness, breakpoint continuity, routing avoidance, model metrics, baseline superiority, calibration, and reproducibility. Anyone can run `npm test` to repeat these checks.
 
 6. **Zero dependencies**: No CDNs, no trackers, no external requests. The entire application is auditable source code.
 

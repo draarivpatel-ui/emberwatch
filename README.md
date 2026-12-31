@@ -2,7 +2,7 @@
 
 Offline Wildfire Rothermel Spread, Smoke Plume & Evacuation Corridor Early-Warning Workbench
 
-A zero-backend, offline-first static web application for wildfire behavior modeling, smoke dispersion analysis, and evacuation corridor planning. Built for the AI for Humanity hackathon (https://ai-for-humanity.devpost.com/).
+A zero-backend, offline-first static web application for wildfire behavior modeling, smoke dispersion analysis, and evacuation corridor planning.
 
 **Live App:** https://aariv.xyz/emberwatch/
 **Demo Video:** https://youtu.be/VSMvkkIkTKg
@@ -374,7 +374,7 @@ emberwatch/
     barriers.test.js
     route-safety.test.js
   README.md                    # This file
-  DEVPOST_SUBMISSION_PACK.md   # Hackathon submission documentation
+  DEVPOST_SUBMISSION_PACK.md   # Project description
 ```
 
 ---
@@ -416,7 +416,7 @@ All computations are deterministic. The cellular automata uses a seeded mulberry
 
 EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. We document its limits explicitly:
 
-- **False-negative risk**: under-predicting evacuation urgency is the dangerous failure mode. The model's held-out per-class F1 for IMMEDIATE is 84.0%, meaning roughly 1 in 6 truly-IMMEDIATE synthetic cases is missed. Real incident command must never rely on this score alone.
+- **False-negative risk**: under-predicting evacuation urgency is the dangerous failure mode. The held-out F1 for IMMEDIATE is 84.0%. Of the 23 truly IMMEDIATE cases in the held-out set, the model rated 2 one level too low. That is a small sample. Real incident command must never rely on this score alone.
 - **Synthetic-training bias**: the model is trained on 850 synthetic scenarios labeled by coupled physics simulations, not on real evacuation records. The physics models are simplified representations. Real-world accuracy is unknown and likely lower, and rare but critical combinations of fire behavior and road topology may be under-represented.
 - **Calibration awareness**: Brier score 0.3473 and ECE 0.0394 indicate reasonable but imperfect calibration. The 5-member bootstrap ensemble provides per-prediction uncertainty intervals so users can identify low-confidence predictions.
 - **Human in the loop**: a human decision-maker must remain in the loop for every evacuation decision. The model's probabilities, uncertainty intervals, and attribution breakdown are decision support, not decision authority.
@@ -431,7 +431,6 @@ EmberWatch uses a trained ML model for evacuation triage, a high-stakes domain. 
 AI coding tools wrote most of the code and tests.
 
 - **Automated verification**: correctness claims rest on the 600-test automated suite (run with `npm test`) and the `npm run check` validator, not on unverifiable manual review claims. Tests cover equation monotonicity, breakpoint boundaries, routing avoidance, model metrics, baseline comparison, calibration, and determinism.
-- **Iterative audit-driven development**: an independent model audit identified concrete weaknesses (decorative ML with linear labels, hand-set emission rates, non-standard characteristic sigma, BURNED cells counted as containment, O(V^2) Dijkstra, personal info in docs, panel subtitles); each was fixed with a corresponding regression test.
 - **Honest documentation**: metrics reported here (held-out accuracy 74.0%, macro F1 70.8%, Brier 0.3473) are measured values from the test suite, and limitations are stated explicitly rather than overclaimed.
 
 ---
@@ -445,7 +444,3 @@ EmberWatch is an educational and planning tool. It is NOT a substitute for offic
 ## License
 
 MIT License. See LICENSE file for details.
-
----
-
-Built for AI for Humanity (https://ai-for-humanity.devpost.com/)
