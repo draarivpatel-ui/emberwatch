@@ -1,6 +1,6 @@
 /**
  * EmberWatch Regional Scenario Definitions
- * Four realistic wildfire scenarios for the guided judge demo.
+ * Four realistic wildfire scenarios for the guided demo.
  * Pure JavaScript, zero external dependencies.
  */
 
@@ -487,7 +487,7 @@ export function applyScenario(grid, scenario) {
 }
 
 /**
- * Get the 6-step guided judge demo steps.
+ * Get the 6-step guided demo steps.
  * Returns a generic 6-step structure that works with any scenario.
  */
 export function getGuidedDemoSteps(scenario) {

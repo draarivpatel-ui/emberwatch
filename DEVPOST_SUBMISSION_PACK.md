@@ -194,7 +194,7 @@ npm run check
 Because the trained classifier supports evacuation triage, a high-stakes use case, we document its limits explicitly in the UI and in the README:
 
 - **False-negative evacuation risks**: under-predicting urgency is the dangerous failure mode. The held-out F1 for IMMEDIATE is 84.0%. Of the 23 truly IMMEDIATE cases in the held-out set, the model rated 2 one level too low. That is a small sample. The score is decision support, never decision authority.
-- **Synthetic-training bias**: the model trains on 850 synthetic scenarios labeled by coupled physics simulations, not real evacuation records. The physics models are simplified. Real-world accuracy is unknown and likely lower; rare but critical fire/road-topology combinations may be under-represented.
+- **Synthetic-training bias**: the model trains on 600 synthetic scenarios, with another 250 held out for testing, labeled by coupled physics simulations, not real evacuation records. The physics models are simplified. Real-world accuracy is unknown and likely lower; rare but critical fire/road-topology combinations may be under-represented.
 - **Calibration awareness**: Brier score 0.3473 and ECE 0.0394 indicate reasonable but imperfect calibration. Ensemble 95% confidence intervals help users identify low-confidence predictions.
 - **Human-in-the-loop requirement**: a human decision-maker must remain in the loop for every evacuation decision.
 - **Never replacing official emergency orders**: EmberWatch output must never replace or delay official evacuation orders from local authorities.
